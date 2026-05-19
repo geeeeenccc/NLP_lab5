@@ -1,0 +1,10 @@
+# Lab 5 — Block 1: MCP + servers (Track A)
+mcp>=1.2.0
+httpx>=0.27.0
+pydantic>=2.5.0
+python-dotenv>=1.0.0
+
+# Block 2 (teammate): agent + eval
+# langgraph>=0.2.0
+# langchain-openai>=0.2.0
+# langsmith>=0.1.0

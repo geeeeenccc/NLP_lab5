@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "research-literature": {
+      "command": "py",
+      "args": [
+        "research_mcp/research_server/server.py"
+      ],
+      "cwd": "C:/Users/gencg/OneDrive/Desktop/NLP labs/lab5",
+      "env": {}
+    },
+    "fetch": {
+      "comment": "Third-party MCP — pip install mcp-server-fetch",
+      "command": "py",
+      "args": ["-m", "mcp_server_fetch"],
+      "env": { "PYTHONIOENCODING": "utf-8" }
+    }
+  }
+}

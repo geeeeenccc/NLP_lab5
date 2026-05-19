@@ -1,0 +1,14 @@
+[
+  {
+    "id": "lit-001",
+    "question": "What are recent advances in retrieval-augmented generation for scientific QA?",
+    "expected_topics": ["RAG", "scientific QA"],
+    "requires_citations": true
+  },
+  {
+    "id": "lit-002",
+    "question": "Summarize key papers on constitutional AI and alignment from 2023-2025.",
+    "expected_topics": ["alignment", "constitutional AI"],
+    "requires_citations": true
+  }
+]
