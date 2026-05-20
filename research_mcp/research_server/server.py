@@ -173,18 +173,46 @@ def semantic_scholar_references(paper_id: str, limit: int = 20) -> str:
         return json.dumps({"error": "s2_references_failed", "message": str(e), "paper_id": paper_id})
 
 
+def _coerce_citation_id_list(
+    citation_ids: list[str] | None,
+    ids: list[str] | str | None = None,
+) -> list[str]:
+    """Accept citation_ids or legacy alias ids (including JSON string)."""
+    raw = citation_ids
+    if not raw:
+        raw = ids
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        s = raw.strip()
+        if s.startswith("["):
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, list):
+                    return [str(x).strip() for x in parsed if str(x).strip()]
+            except json.JSONDecodeError:
+                pass
+        return [s] if s else []
+    return [str(x).strip() for x in raw if str(x).strip()]
+
+
 @mcp.tool()
-def validate_citation_ids(citation_ids: list[str]) -> str:
+def validate_citation_ids(
+    citation_ids: list[str] | None = None,
+    ids: list[str] | str | None = None,
+) -> str:
     """
     Verify that each citation id exists via arXiv or Semantic Scholar (anti-hallucination).
 
     Accepts arXiv ids, 'ARXIV:...', 'DOI:...', or raw Semantic Scholar paperIds.
+    Prefer parameter citation_ids (list of strings). Alias ids is accepted for compatibility.
 
     Returns:
         JSON list of {id, valid, source, title?, error?} per id.
     """
+    id_list = _coerce_citation_id_list(citation_ids, ids)
     results: list[dict[str, Any]] = []
-    for raw in citation_ids:
+    for raw in id_list:
         cid = (raw or "").strip()
         if not cid:
             results.append({"id": raw, "valid": False, "error": "empty_id"})

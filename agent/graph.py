@@ -21,6 +21,7 @@ from agent.nodes import (
     route_after_validate,
     validate_node,
 )
+from agent.run_logger import wrap_node
 from agent.state import AgentState
 
 _checkpointer: AsyncSqliteSaver | None = None
@@ -51,13 +52,13 @@ def build_graph(checkpointer=None, tools=None, llm=None):
 
     graph = StateGraph(AgentState)
 
-    graph.add_node("plan", make_plan_node(llm))
-    graph.add_node("research", make_research_node(llm_with_tools))
-    graph.add_node("tools", make_tool_node(tools))
-    graph.add_node("extract_facts", extract_facts_node)
-    graph.add_node("validate", validate_node)
-    graph.add_node("human_review", human_review_node)
-    graph.add_node("prepare_answer", make_prepare_answer_node(llm))
+    graph.add_node("plan", wrap_node("plan", make_plan_node(llm)))
+    graph.add_node("research", wrap_node("research", make_research_node(llm_with_tools)))
+    graph.add_node("tools", wrap_node("tools", make_tool_node(tools)))
+    graph.add_node("extract_facts", wrap_node("extract_facts", extract_facts_node))
+    graph.add_node("validate", wrap_node("validate", validate_node))
+    graph.add_node("human_review", wrap_node("human_review", human_review_node))
+    graph.add_node("prepare_answer", wrap_node("prepare_answer", make_prepare_answer_node(llm)))
 
     graph.set_entry_point("plan")
     graph.add_edge("plan", "research")

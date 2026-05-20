@@ -39,3 +39,6 @@ MCP_FETCH_ENABLED = os.getenv("LAB5_MCP_FETCH", "1") == "1"
 
 # SQLite checkpointer for persistence + interrupts
 CHECKPOINT_DB = LAB5_ROOT / ".data" / "checkpoints.sqlite"
+
+# Structured JSONL run logs (one event per line inside log_*.json files)
+LOGS_DIR = LAB5_ROOT / "logs"

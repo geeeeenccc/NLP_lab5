@@ -1,5 +1,7 @@
 .cache/
 .data/
+logs/tool_results/
+logs/.run_counter
 .pytest_cache/
 .venv/
 *.sqlite

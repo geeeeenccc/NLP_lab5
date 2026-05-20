@@ -83,7 +83,7 @@ py -m agent --no-fetch "What is arXiv paper 1706.03762 about?"
 
 1. Читає `eval/tasks.json`.
 2. Для кожної задачі: `thread_id = f"eval-{task_id}"`, виклик `py -m agent` або `app.ainvoke(...)`.
-3. Зберігає: `final_answer`, `validated_ids`, `tool_calls_count`, час, шлях до trajectory.
+3. Зберігає: `final_answer`, `validated_ids`, `tool_calls_count`, час, шлях до trajectory та **structured log** у `logs/log_{model}_{task_id}.json` (CLI: `--task-id lit-001`).
 4. Пише `eval/results.json` або CSV.
 
 Псевдокод:

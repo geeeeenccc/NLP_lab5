@@ -87,6 +87,11 @@ py -m agent --no-fetch "..."
 
 Trajectories are logged to `.data/trajectories/<thread_id>.jsonl` via `agent/trajectory.py`.
 
+Structured run logs (JSONL events in `logs/log_{model}_{task_id}.json`) via `agent/run_logger.py`:
+per-node, LLM calls, tool calls, routing, budgets, HITL, and derived eval metrics.
+Pass `--task-id lit-001` on the CLI for eval runs; omit for auto-numbered `logs/log_{model}_0001.json`.
+Set `LAB5_DISABLE_LOG=1` to disable (tests use this by default).
+
 ## Files
 
 | Module | Responsibility |

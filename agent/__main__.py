@@ -7,6 +7,7 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 LAB5_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LAB5_ROOT))
@@ -19,6 +20,16 @@ def _model_label() -> str:
     if _use_ollama():
         return f"Ollama @ {base} ({model})"
     return f"{model} @ {base or '(set OPENAI_BASE_URL for vLLM)'}"
+
+
+def _make_config(args: argparse.Namespace, thread_id: str) -> dict[str, Any]:
+    from agent.config import MAX_GRAPH_STEPS
+
+    return {
+        "configurable": {"thread_id": thread_id},
+        "recursion_limit": MAX_GRAPH_STEPS,
+        "_lab5_task_id": getattr(args, "task_id", None),
+    }
 
 
 async def _print_interrupt_hint(app, config: dict) -> bool:
@@ -46,8 +57,72 @@ async def _invoke_question(app, config: dict, question: str) -> dict:
     )
 
 
+async def _execute_run(
+    app,
+    config: dict[str, Any],
+    *,
+    args: argparse.Namespace,
+    question: str,
+    resume: bool = False,
+) -> tuple[dict, bool]:
+    from agent.run_logger import get_run_logger, start_run_logger, stop_run_logger
+
+    task_id = config.get("_lab5_task_id")
+    thread_id = config["configurable"]["thread_id"]
+
+    if resume:
+        from agent.run_logger import reopen_run_logger
+
+        rlog = reopen_run_logger(task_id=task_id, thread_id=thread_id)
+        if rlog:
+            print(f"Logging (resume) to: {rlog.path}")
+            rlog.log_hitl_resume(thread_id=thread_id)
+        result = await app.ainvoke(None, config=config)
+        q = (await app.aget_state(config)).values.get("research_question", question)
+    else:
+        logger = start_run_logger(
+            task_id=task_id, thread_id=thread_id, question=question
+        )
+        if logger:
+            print(f"Logging to: {logger.path}")
+        try:
+            result = await _invoke_question(app, config, question)
+            q = question
+        except Exception as exc:
+            crash = {"error": str(exc), "phase": "error"}
+            stop_run_logger(
+                crash,
+                task_id=task_id,
+                thread_id=thread_id,
+                terminal_state="crash",
+            )
+            raise
+
+    interrupted = await _print_interrupt_hint(app, config)
+    if interrupted and get_run_logger():
+        snap = await app.aget_state(config)
+        vals = snap.values or {}
+        get_run_logger().log_hitl_interrupt(
+            reason="graph_interrupt_before_human_review",
+            state_snapshot=dict(vals),
+            next_nodes=list(snap.next) if snap.next else None,
+        )
+
+    out = result if isinstance(result, dict) else dict(result)
+    log_path = stop_run_logger(
+        out,
+        task_id=task_id,
+        thread_id=thread_id,
+        interrupted=interrupted,
+        terminal_state="hitl_interrupt" if interrupted else None,
+    )
+    if log_path:
+        print(f"Run log saved: {log_path}")
+
+    return out, interrupted, q
+
+
 async def _run_interactive(args: argparse.Namespace) -> int:
-    from agent.config import MAX_GRAPH_STEPS
     from agent.graph import build_graph_async
     from agent.llm import is_llm_configured, llm_setup_hint
     from agent.trajectory import log_run
@@ -75,14 +150,12 @@ async def _run_interactive(args: argparse.Namespace) -> int:
 
         run_n += 1
         thread_id = f"{args.thread_id}-{run_n}"
-        config = {
-            "configurable": {"thread_id": thread_id},
-            "recursion_limit": MAX_GRAPH_STEPS,
-        }
+        config = _make_config(args, thread_id)
         print(f"\n--- run {run_n} (thread {thread_id}) ---\n")
-        result = await _invoke_question(app, config, question)
-        interrupted = await _print_interrupt_hint(app, config)
-        log_run(thread_id, question, result if isinstance(result, dict) else dict(result), interrupted=interrupted)
+        result, interrupted, q = await _execute_run(
+            app, config, args=args, question=question
+        )
+        log_run(thread_id, q, result, interrupted=interrupted)
         if not interrupted:
             print("\n=== Final answer ===\n")
             print(result.get("final_answer") or "(no answer)")
@@ -94,7 +167,6 @@ async def _run_interactive(args: argparse.Namespace) -> int:
 
 
 async def _run_agent(args: argparse.Namespace) -> int:
-    from agent.config import MAX_GRAPH_STEPS
     from agent.graph import build_graph_async
     from agent.llm import is_llm_configured, llm_setup_hint
     from agent.trajectory import log_run
@@ -104,10 +176,7 @@ async def _run_agent(args: argparse.Namespace) -> int:
         return 1
 
     app, _ = await build_graph_async()
-    config = {
-        "configurable": {"thread_id": args.thread_id},
-        "recursion_limit": MAX_GRAPH_STEPS,
-    }
+    config = _make_config(args, args.thread_id)
 
     if args.status:
         snap = await app.aget_state(config)
@@ -122,28 +191,28 @@ async def _run_agent(args: argparse.Namespace) -> int:
 
     if args.resume:
         print(f"Resuming thread: {args.thread_id}")
-        result = await app.ainvoke(None, config=config)
-        question = (await app.aget_state(config)).values.get("research_question", "")
+        result, interrupted, question = await _execute_run(
+            app, config, args=args, question="", resume=True
+        )
     else:
         print(f"Model: {_model_label()}")
         print(f"Question: {args.question}\n")
-        question = args.question
-        result = await _invoke_question(app, config, question)
+        result, interrupted, question = await _execute_run(
+            app, config, args=args, question=args.question
+        )
 
-    interrupted = await _print_interrupt_hint(app, config)
     log_run(
         args.thread_id,
         question,
-        result if isinstance(result, dict) else dict(result),
+        result,
         interrupted=interrupted,
     )
 
     if not interrupted:
         print("\n=== Final answer ===\n")
-        final = result.get("final_answer") if isinstance(result, dict) else None
-        print(final or "(no answer)")
+        print(result.get("final_answer") or "(no answer)")
         print("\n=== Validated ids ===")
-        print(result.get("validated_ids", []) if isinstance(result, dict) else [])
+        print(result.get("validated_ids", []))
 
     return 0
 
@@ -162,6 +231,11 @@ def main() -> None:
         help="Natural-language research question (not a task id)",
     )
     parser.add_argument("--thread-id", default="cli-run-1")
+    parser.add_argument(
+        "--task-id",
+        default=None,
+        help="Eval task id (e.g. lit-001) for log file naming: logs/log_{model}_{task_id}.json",
+    )
     parser.add_argument("--list-tools", action="store_true")
     parser.add_argument(
         "--resume",

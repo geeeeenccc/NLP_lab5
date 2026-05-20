@@ -16,13 +16,27 @@ from agent.config import (
     MAX_VALIDATION_RETRIES,
     REQUIRE_CITATION_VALIDATION,
 )
+from agent.run_logger import get_run_logger, invoke_llm_logged
 from agent.state import AgentState
+from agent.tool_args import bare_tool_name, state_with_normalized_tool_calls
 
 log = logging.getLogger("lab5.agent")
 DEBUG_GRAPH = os.getenv("LAB5_DEBUG", "").lower() in ("1", "true", "yes")
 
 ARXIV_ID_RE = re.compile(r"\b(\d{4}\.\d{4,5}(?:v\d+)?)\b")
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s\]]+)\b", re.I)
+
+TOOL_ARG_RULES = (
+    "CRITICAL tool argument rules (exact parameter names and JSON types):\n"
+    "- validate_citation_ids: use parameter name citation_ids ONLY (never ids or id). "
+    "Value must be a JSON array of strings, e.g. {\"citation_ids\": [\"1706.03762\"]} "
+    "NOT {\"ids\": \"[...]\"} and NOT a string pretending to be a list.\n"
+    "- arxiv_get_paper: {\"arxiv_id\": \"1706.03762\"}\n"
+    "- semantic_scholar_paper: {\"paper_id\": \"1706.03762\"} or ARXIV:... / DOI:...\n"
+    "- semantic_scholar_search: {\"query\": \"topic words\", \"limit\": 10}\n"
+    "- semantic_scholar_citations / semantic_scholar_references: {\"paper_id\": \"...\"}\n"
+    "If a tool returns an error, read the message, fix arguments, and retry once."
+)
 
 PLANNER_SYSTEM = (
     "You are a scientific literature research planner. "
@@ -34,7 +48,9 @@ PLANNER_SYSTEM = (
     "semantic_scholar_paper, semantic_scholar_citations, semantic_scholar_references, "
     "validate_citation_ids, research_note_save. "
     "For 'most cited' / ranking / broad topics, plan semantic_scholar_search (not arXiv alone). "
-    "Do not answer the question yet — only plan."
+    "For one known arXiv id, plan arxiv_get_paper first (not validate_citation_ids alone). "
+    + TOOL_ARG_RULES
+    + " Do not answer the question yet — only plan."
 )
 
 RESEARCH_SYSTEM = (
@@ -45,8 +61,10 @@ RESEARCH_SYSTEM = (
     "arxiv_search for arXiv-specific queries. "
     "Details: arxiv_get_paper, semantic_scholar_paper, semantic_scholar_citations, "
     "semantic_scholar_references (bibliography). "
-    "After fetching papers you cite, call validate_citation_ids with their ids. "
-    "When validation is done, reply with a short text summary and NO tool calls."
+    "After fetching papers you cite, call validate_citation_ids with citation_ids as a list. "
+    "Example: validate_citation_ids(citation_ids=[\"1706.03762\"]). "
+    + TOOL_ARG_RULES
+    + " When validation is done, reply with a short text summary and NO tool calls."
 )
 
 ANSWER_SYSTEM = (
@@ -145,11 +163,14 @@ def _best_paper_id(p: dict) -> str:
 def make_plan_node(llm):
     def plan_node(state: AgentState) -> dict:
         q = state["research_question"]
-        resp = llm.invoke(
+        resp = invoke_llm_logged(
+            llm,
             [
                 SystemMessage(content=PLANNER_SYSTEM),
                 HumanMessage(content=f"User message:\n{q}"),
-            ]
+            ],
+            node="plan",
+            call_kind="planner",
         )
         _dbg("plan done")
         return {
@@ -169,11 +190,19 @@ def make_research_node(llm_with_tools):
         n_tools = state.get("tool_calls_count", 0)
         if n_tools >= MAX_TOOL_CALLS:
             _dbg("research: tool budget exhausted", count=n_tools)
+            rlog = get_run_logger()
+            if rlog:
+                rlog.log_guardrail(
+                    guardrail="tool_call_budget",
+                    node="research",
+                    detail="Forced exit to validate before invoke",
+                )
             return {
                 "messages": [
                     AIMessage(content="Tool call budget exhausted. Proceeding to validation.")
                 ],
                 "phase": "validate",
+                "budget_hit": "max_tool_calls",
             }
 
         retries = state.get("validation_retry_count", 0)
@@ -188,7 +217,9 @@ def make_research_node(llm_with_tools):
                 )
             )
 
-        response = llm_with_tools.invoke(messages)
+        response = invoke_llm_logged(
+            llm_with_tools, messages, node="research", call_kind="tool_calling"
+        )
         tc = getattr(response, "tool_calls", None) or []
         _dbg("research llm", tool_calls=len(tc), names=[t.get("name") for t in tc])
 
@@ -201,7 +232,89 @@ def make_research_node(llm_with_tools):
 
 
 def make_tool_node(tools: list):
-    return ToolNode(tools)
+    inner = ToolNode(tools, handle_tool_errors=True)
+
+    async def tools_node(state: AgentState) -> dict:
+        import time
+
+        state = state_with_normalized_tool_calls(state)
+        messages = list(state.get("messages", []))
+        pending: list[dict[str, Any]] = []
+        if messages:
+            last = messages[-1]
+            if isinstance(last, AIMessage):
+                pending = list(getattr(last, "tool_calls", None) or [])
+
+        t0 = time.perf_counter()
+        try:
+            out = await inner.ainvoke(state)
+        except Exception as exc:
+            rlog = get_run_logger()
+            if rlog:
+                for tc in pending:
+                    name = tc.get("name", "unknown")
+                    server, bare = _tool_server_name(name)
+                    rlog.log_tool_call(
+                        tool_name=bare,
+                        server=server,
+                        arguments=tc.get("args") or {},
+                        tool_call_id=tc.get("id"),
+                        result_content=None,
+                        latency_ms=(time.perf_counter() - t0) * 1000,
+                        validation_passed=False,
+                        validation_error=str(exc),
+                        exc=exc,
+                    )
+                rlog.log_error_recovery(
+                    scope="tool_node",
+                    exc=exc,
+                    retry_policy=None,
+                    backoff_s=None,
+                    attempt=1,
+                    recovered=False,
+                )
+            raise
+
+        rlog = get_run_logger()
+        if rlog:
+            new_msgs = out.get("messages", [])
+            for msg in new_msgs:
+                if not isinstance(msg, ToolMessage):
+                    continue
+                name = getattr(msg, "name", "") or "unknown"
+                server, bare = _tool_server_name(name)
+                tc_id = getattr(msg, "tool_call_id", None)
+                args = {}
+                for tc in pending:
+                    if tc.get("id") == tc_id:
+                        args = tc.get("args") or {}
+                        break
+                content_str = _tool_content_to_str(msg.content)
+                is_err = content_str.lower().startswith("error") or "exception" in content_str.lower()
+                rlog.log_tool_call(
+                    tool_name=bare,
+                    server=server,
+                    arguments=args,
+                    tool_call_id=tc_id,
+                    result_content=msg.content,
+                    latency_ms=(time.perf_counter() - t0) * 1000 / max(len(new_msgs), 1),
+                    validation_passed=not is_err,
+                    validation_error=content_str[:200] if is_err else None,
+                )
+        return out
+
+    return tools_node
+
+
+def _tool_server_name(name: str) -> tuple[str, str]:
+    bare = bare_tool_name(name)
+    if bare == "fetch":
+        return "fetch", "fetch"
+    if name.startswith("fetch_"):
+        return "fetch", bare
+    if name.startswith("research_"):
+        return "research", bare
+    return "research", bare
 
 
 def extract_facts_node(state: AgentState) -> dict:
@@ -324,9 +437,18 @@ def route_after_research(state: AgentState) -> str:
         last = messages[-1]
         if isinstance(last, AIMessage) and getattr(last, "tool_calls", None):
             _dbg("route research -> tools")
-            return "tools"
-    _dbg("route research -> validate")
-    return "validate"
+            decision, condition = "tools", "last_ai_message_has_tool_calls"
+        else:
+            _dbg("route research -> validate")
+            decision, condition = "validate", "no_tool_calls_on_last_ai_message"
+    else:
+        decision, condition = "validate", "empty_messages"
+    rlog = get_run_logger()
+    if rlog:
+        rlog.log_routing(
+            "research", decision, condition=condition, state_snapshot=dict(state)
+        )
+    return decision
 
 
 def route_after_validate(state: AgentState) -> str:
@@ -337,22 +459,32 @@ def route_after_validate(state: AgentState) -> str:
 
     if not REQUIRE_CITATION_VALIDATION or all_valid:
         _dbg("route validate -> prepare_answer", reason="ok")
-        return "prepare_answer"
-
-    if not candidates and state.get("validated_ids"):
+        decision, condition = "prepare_answer", "citations_valid_or_validation_disabled"
+    elif not candidates and state.get("validated_ids"):
         _dbg("route validate -> prepare_answer", reason="validated_only")
-        return "prepare_answer"
-
-    if retries > MAX_VALIDATION_RETRIES:
+        decision, condition = "prepare_answer", "validated_ids_without_candidates"
+    elif retries > MAX_VALIDATION_RETRIES:
         _dbg("route validate -> prepare_answer", reason="max_validation_retries")
-        return "prepare_answer"
-
-    if state.get("tool_calls_count", 0) >= MAX_TOOL_CALLS - 2:
+        decision, condition = "prepare_answer", "max_validation_retries_exceeded"
+    elif state.get("tool_calls_count", 0) >= MAX_TOOL_CALLS - 2:
         _dbg("route validate -> human_review", reason="tool_budget")
-        return "human_review"
+        decision, condition = "human_review", "tool_budget_near_cap"
+    else:
+        _dbg("route validate -> research", retries=retries)
+        decision, condition = "research", "citation_validation_retry"
 
-    _dbg("route validate -> research", retries=retries)
-    return "research"
+    rlog = get_run_logger()
+    if rlog:
+        rlog.log_routing(
+            "validate", decision, condition=condition, state_snapshot=dict(state)
+        )
+        if decision == "human_review":
+            rlog.log_guardrail(
+                guardrail="hitl_interrupt",
+                node="validate",
+                detail=condition,
+            )
+    return decision
 
 
 def make_prepare_answer_node(llm):
@@ -363,11 +495,14 @@ def make_prepare_answer_node(llm):
             "facts": state.get("facts", []),
             "validated_ids": state.get("validated_ids", []),
         }
-        resp = llm.invoke(
+        resp = invoke_llm_logged(
+            llm,
             [
                 SystemMessage(content=ANSWER_SYSTEM),
                 HumanMessage(content=json.dumps(payload, ensure_ascii=False, indent=2)),
-            ]
+            ],
+            node="prepare_answer",
+            call_kind="final_answer",
         )
         text = resp.content if hasattr(resp, "content") else str(resp)
         _dbg("prepare_answer done", chars=len(text))
@@ -377,4 +512,12 @@ def make_prepare_answer_node(llm):
 
 
 def human_review_node(state: AgentState) -> dict:
+    rlog = get_run_logger()
+    if rlog:
+        cv = state.get("citation_validation", {})
+        rlog.log_hitl_interrupt(
+            reason="interrupt_before_human_review",
+            state_snapshot=dict(state),
+            next_nodes=["human_review"],
+        )
     return {"awaiting_human": True, "phase": "validate"}

@@ -1,0 +1,16 @@
+{
+  "model_id": "qwen3.5:4b",
+  "graded_at": "2026-05-20T15:59:55.048637+00:00",
+  "task_count": 1,
+  "passed_count": 0,
+  "mean_score": 0.0,
+  "results": [
+    {
+      "task_id": "lit-001",
+      "passed": false,
+      "score": 0,
+      "error": "No module named 'langchain_core'",
+      "graded_at": "2026-05-20T15:59:55.048637+00:00"
+    }
+  ]
+}
