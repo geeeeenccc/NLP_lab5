@@ -31,7 +31,8 @@ mcp = FastMCP(
     "research-literature",
     instructions=(
         "Tools for scientific literature research: arXiv and Semantic Scholar search, "
-        "paper lookups, citation graphs, validation, local notes, cache stats. "
+        "paper lookups, citations (incoming) and references (bibliography), validation, "
+        "local notes, cache stats. "
         "Use semantic_scholar_search for topic discovery and citation-ranked lists; "
         "arxiv alone cannot rank by global citation count. "
         "Always prefer tool results over memory for paper ids and citations."
@@ -145,7 +146,7 @@ def semantic_scholar_paper(paper_id: str) -> str:
 @mcp.tool()
 def semantic_scholar_citations(paper_id: str, limit: int = 20) -> str:
     """
-    List papers that cite the given paper (outgoing citation graph).
+    List papers that cite the given paper (incoming citations: who cites this paper).
 
     Returns:
         JSON with citation entries from Semantic Scholar.
@@ -155,6 +156,21 @@ def semantic_scholar_citations(paper_id: str, limit: int = 20) -> str:
         return json.dumps(result, ensure_ascii=False)
     except Exception as e:
         return json.dumps({"error": "s2_citations_failed", "message": str(e), "paper_id": paper_id})
+
+
+@mcp.tool()
+def semantic_scholar_references(paper_id: str, limit: int = 20) -> str:
+    """
+    List papers in the bibliography of the given paper (outgoing references: what this paper cites).
+
+    Returns:
+        JSON with reference entries from Semantic Scholar.
+    """
+    try:
+        result = _s2.references(paper_id, limit=limit)
+        return json.dumps(result, ensure_ascii=False)
+    except Exception as e:
+        return json.dumps({"error": "s2_references_failed", "message": str(e), "paper_id": paper_id})
 
 
 @mcp.tool()

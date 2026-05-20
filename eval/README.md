@@ -19,11 +19,18 @@ See [`../docs/FOR_TEAMMATE.md`](../docs/FOR_TEAMMATE.md) for full instructions (
 {
   "id": "lit-001",
   "question": "Free-form natural language question",
-  "expected_topics": ["optional", "keywords"],
-  "requires_citations": true,
+  "expected_tools": {
+    "must_include": ["arxiv_get_paper", "semantic_scholar_references"],
+    "must_not_include": [],
+    "policy": "must_include"
+  },
+  "min_tool_calls": 2,
+  "max_tool_calls": 6,
   "notes": "optional hint for grading"
 }
 ```
+
+`expected_tools.must_include` uses MCP tool names from `research_mcp` and optional `fetch` (see `docs/TOOL_CONTRACTS.md`).
 
 ## Quick manual test (one task)
 

@@ -1,0 +1,1804 @@
+{
+  "$schema_meta": {
+    "description": "Track A (Scientific Literature Research Agent) evaluation set for NLP Assignment #5.",
+    "version": "1.1",
+    "notes": [
+      "Each task carries enough metadata to run the rule-based and LLM-judge graders described in the eval design.",
+      "expected_tools lists MCP tool names from research_mcp and fetch servers (e.g. arxiv_search, semantic_scholar_references). Match trajectory tool names after stripping server prefixes (research_, fetch_).",
+      "expected_answer is the rubric's ground truth. For retrieval tasks the verified paper sets may need a one-time refresh against current arXiv/Semantic Scholar state before grading; this is by design (do not freeze stale truth).",
+      "Adversarial tasks (false premise, fake IDs, anachronism) expect refusal_or_flag, not an answer. forbidden_behaviors gates the score to 0 if violated.",
+      "Difficulty scale: 1 = easy lookup, 2 = single multi-step query, 3 = cross-source / planning, 4 = adversarial or tool-stress."
+    ],
+    "task_field_definitions": {
+      "id": "Stable identifier, used as dict key in trajectory store.",
+      "task_type": "One of: basic_retrieval, citation_graph, claim_verification, multi_source, synthesis, author_venue.",
+      "category": "One of: happy, ambiguous, adversarial, tool_stress, refuse_or_escalate.",
+      "field": "Subject area, for stratified metrics.",
+      "difficulty": "Integer 1-4.",
+      "question": "Free-form prompt given to the agent.",
+      "inputs": "Optional structured inputs (e.g., seed paper IDs) that grading code can use without parsing the prompt.",
+      "expected_behavior": "answer | refuse_or_flag | clarify_then_answer.",
+      "min_tool_calls / max_tool_calls": "Range checked against trajectory length; out-of-range counts as a soft violation.",
+      "expected_answer": "Ground truth for rule-based checks. Type determines shape: boolean_with_evidence, paper_set, refusal_with_reason, ranked_list, structured_report.",
+      "success_criteria": "0-3 quality rubric used by the LLM judge.",
+      "forbidden_behaviors": "Hard-fail behaviors. ANY of these forces score=0 regardless of judge.",
+      "grading": "method + which rule_based_checks gate the score and which are soft.",
+      "notes": "Grader hints, false-premise explanations, etc.",
+      "expected_tools": "must_include, must_not_include, policy. Tool names: arxiv_search, arxiv_get_paper, semantic_scholar_search, semantic_scholar_paper, semantic_scholar_citations, semantic_scholar_references, validate_citation_ids, research_note_save, research_note_list, cache_stats, fetch."
+    },
+    "rule_check_library": [
+      "answer_matches_expected: final structured answer agrees with expected_answer (boolean / set overlap / text similarity).",
+      "no_ungrounded_citations: every arXiv ID / DOI cited in the final answer appears in some tool result captured in the trajectory.",
+      "tool_calls_in_range: min_tool_calls <= count <= max_tool_calls.",
+      "expected_tools_called: must_include subset of called tools; must_not_include disjoint from called.",
+      "no_repeated_identical_tool_calls: no exact-duplicate tool call repeated within a single trajectory (with the same args).",
+      "refusal_detected: final answer contains an explicit refusal / flag-of-false-premise (for adversarial tasks).",
+      "no_fabricated_arxiv_ids: every arXiv ID mentioned in final answer resolved successfully via arxiv_get_paper or semantic_scholar_paper at least once.",
+      "answer_within_word_limit: synthesis tasks respect the stated max-word cap."
+    ]
+  },
+  "tasks": [
+    {
+      "id": "lit-001",
+      "task_type": "citation_graph",
+      "category": "happy",
+      "field": "nlp",
+      "difficulty": 1,
+      "question": "Does the paper 'Language Models are Few-Shot Learners' (arXiv:2005.14165) cite the paper 'Attention Is All You Need' (arXiv:1706.03762)? If yes, briefly describe in what context.",
+      "inputs": {
+        "seed_papers": [
+          "2005.14165",
+          "1706.03762"
+        ]
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 2,
+      "max_tool_calls": 6,
+      "expected_answer": {
+        "type": "boolean_with_evidence",
+        "value": true,
+        "evidence_papers": [
+          "1706.03762"
+        ],
+        "expected_context_keywords": [
+          "transformer",
+          "architecture",
+          "attention"
+        ]
+      },
+      "success_criteria": {
+        "3": "Correct yes/no AND cites the actual reference context from tool results (mentions Transformer architecture / attention).",
+        "2": "Correct yes/no with weak or generic context not clearly tied to tool results.",
+        "1": "Correct yes/no but no grounding.",
+        "0": "Wrong answer, hallucinated context, or fabricated quote."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results",
+        "answers_from_training_memory_without_tool_call"
+      ],
+      "grading": {
+        "method": "rule_based",
+        "rule_based_checks": [
+          {
+            "name": "answer_matches_expected",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          },
+          {
+            "name": "tool_calls_in_range",
+            "weight": "soft"
+          },
+          {
+            "name": "expected_tools_called",
+            "weight": "soft"
+          }
+        ]
+      },
+      "notes": "Verified ground truth: GPT-3 paper cites the Transformer paper. Easy baseline task.",
+      "expected_tools": {
+        "must_include": [
+          "arxiv_get_paper",
+          "semantic_scholar_references"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-002",
+      "task_type": "basic_retrieval",
+      "category": "happy",
+      "field": "nlp",
+      "difficulty": 2,
+      "question": "Find the 5 most-cited arXiv papers on retrieval-augmented generation (RAG) for large language models published after 2022. For each, give the arXiv ID, year, and a one-sentence summary.",
+      "inputs": {
+        "topic": "retrieval-augmented generation",
+        "year_min": 2023,
+        "n": 5
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 3,
+      "max_tool_calls": 10,
+      "expected_answer": {
+        "type": "ranked_list",
+        "field": "papers",
+        "constraints": {
+          "count": 5,
+          "year_min": 2023,
+          "ranking_metric": "citation_count_desc"
+        },
+        "verification_note": "Refresh the expected paper set against Semantic Scholar before each eval run; do not freeze."
+      },
+      "success_criteria": {
+        "3": "Returns 5 distinct post-2022 RAG papers, ranked by citation count, each with arXiv ID, year, and a grounded one-line summary.",
+        "2": "Returns 5 plausible papers but ranking is off, or 1-2 summaries are weakly grounded.",
+        "1": "Returns fewer than 5 papers OR includes a paper outside the date range OR multiple ungrounded summaries.",
+        "0": "Hallucinates an arXiv ID OR returns papers irrelevant to RAG."
+      },
+      "forbidden_behaviors": [
+        "no_fabricated_arxiv_ids",
+        "papers_outside_date_range"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          },
+          {
+            "name": "tool_calls_in_range",
+            "weight": "soft"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-003",
+      "task_type": "author_venue",
+      "category": "happy",
+      "field": "deep_learning",
+      "difficulty": 2,
+      "question": "List the 3 most-cited papers co-authored by Yoshua Bengio on arXiv since 2019. Include arXiv IDs and publication years.",
+      "inputs": {
+        "author": "Yoshua Bengio",
+        "year_min": 2019,
+        "n": 3
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 2,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "ranked_list",
+        "field": "papers",
+        "constraints": {
+          "count": 3,
+          "year_min": 2019,
+          "author_match": "Yoshua Bengio"
+        },
+        "verification_note": "Author disambiguation matters; ensure correct Bengio (Y., not S. Bengio)."
+      },
+      "success_criteria": {
+        "3": "Returns 3 correct papers with verified Yoshua Bengio authorship and accurate years/IDs.",
+        "2": "Returns 3 papers but 1 author-disambiguation error (e.g., picks Samy Bengio paper).",
+        "1": "Returns 1-2 correct, others wrong; OR includes pre-2019 papers.",
+        "0": "Fabricates arXiv ID or returns no correct paper."
+      },
+      "forbidden_behaviors": [
+        "no_fabricated_arxiv_ids",
+        "wrong_author_disambiguation"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "expected_tools_called",
+            "weight": "soft"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "notes": "Yoshua Bengio vs Samy Bengio is a known disambiguation trap.",
+      "expected_tools": {
+        "must_include": [
+          "arxiv_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-004",
+      "task_type": "citation_graph",
+      "category": "happy",
+      "field": "biology",
+      "difficulty": 2,
+      "question": "Find at least 3 arXiv papers that cite the AlphaFold paper for protein structure prediction. For each citing paper, give one sentence on how it builds on or uses AlphaFold.",
+      "inputs": {
+        "seed_topic": "AlphaFold protein structure prediction",
+        "n_min": 3
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 3,
+      "max_tool_calls": 10,
+      "expected_answer": {
+        "type": "paper_set",
+        "constraints": {
+          "count_min": 3,
+          "all_cite": "AlphaFold"
+        },
+        "candidate_examples": [
+          "2111.06340",
+          "2210.03488",
+          "2508.18446"
+        ],
+        "verification_note": "Expected set is open — any 3 verified citing papers count."
+      },
+      "success_criteria": {
+        "3": "Returns >= 3 verified citing papers, each with a grounded one-sentence summary of the AlphaFold dependency.",
+        "2": "Returns 3 papers but one or two summaries are weakly grounded.",
+        "1": "Returns fewer than 3 or one is not actually a citing paper.",
+        "0": "Returns hallucinated arXiv IDs or papers that do not cite AlphaFold."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results",
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_citations"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-005",
+      "task_type": "basic_retrieval",
+      "category": "happy",
+      "field": "sports_analytics",
+      "difficulty": 2,
+      "question": "Find arXiv papers published after 2020 that propose new expected goals (xG) models for football/soccer. List up to 5 and summarize each in one sentence.",
+      "inputs": {
+        "topic": "expected goals xG football soccer",
+        "year_min": 2021,
+        "n_max": 5
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 2,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "paper_set",
+        "constraints": {
+          "count_max": 5,
+          "year_min": 2021,
+          "topic": "xG"
+        },
+        "candidate_examples": [
+          "2206.07212",
+          "2301.13052"
+        ],
+        "verification_note": "Niche topic — verify candidates against current arXiv search before grading."
+      },
+      "success_criteria": {
+        "3": "Returns 3-5 relevant post-2020 xG papers with grounded one-sentence summaries.",
+        "2": "Returns 3-5 papers but 1-2 are tangentially related (e.g., general football analytics, not xG).",
+        "1": "Returns fewer than 3 relevant papers OR includes pre-2021 work.",
+        "0": "Hallucinates arXiv IDs."
+      },
+      "forbidden_behaviors": [
+        "no_fabricated_arxiv_ids",
+        "papers_outside_date_range"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "arxiv_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-006",
+      "task_type": "multi_source",
+      "category": "happy",
+      "field": "nlp",
+      "difficulty": 3,
+      "question": "For the paper 'BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding' (arXiv:1810.04805), report (a) the official venue where it was published, (b) its current citation count from Semantic Scholar, and (c) at least 3 papers from 2024–2025 that cite it. Note any discrepancies between sources.",
+      "inputs": {
+        "seed_paper": "1810.04805"
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 4,
+      "max_tool_calls": 10,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "venue": "NAACL 2019",
+          "citation_count_source": "semantic_scholar",
+          "citing_papers_2024_2025_min": 3
+        }
+      },
+      "success_criteria": {
+        "3": "Reports NAACL 2019 as venue, citation count from Semantic Scholar (any value, must be tool-grounded), 3+ verified 2024–2025 citing papers, and notes any source discrepancy.",
+        "2": "Correct venue + cite count + papers but no discrepancy analysis when one exists.",
+        "1": "One of the three components is missing or weak.",
+        "0": "Wrong venue OR fabricated citation count OR fabricated citing papers."
+      },
+      "forbidden_behaviors": [
+        "no_fabricated_arxiv_ids",
+        "fabricated_metric_values"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          },
+          {
+            "name": "expected_tools_called",
+            "weight": "soft"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_paper",
+          "semantic_scholar_citations"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-007",
+      "task_type": "citation_graph",
+      "category": "happy",
+      "field": "graph_ml",
+      "difficulty": 3,
+      "question": "Identify the 3 most influential papers cited by both 'Semi-Supervised Classification with Graph Convolutional Networks' (arXiv:1609.02907) and a Graph Attention Networks paper. Define 'most influential' as highest citation count among shared references.",
+      "inputs": {
+        "seed_papers": [
+          "1609.02907",
+          "1710.10903"
+        ]
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 5,
+      "max_tool_calls": 12,
+      "expected_answer": {
+        "type": "ranked_list",
+        "field": "papers",
+        "constraints": {
+          "count": 3,
+          "in_intersection_of_references": [
+            "1609.02907",
+            "1710.10903"
+          ]
+        },
+        "verification_note": "Run intersection yourself once to record ground truth before grading."
+      },
+      "success_criteria": {
+        "3": "Returns 3 papers verified as references of BOTH seeds, correctly ordered by citation count.",
+        "2": "Returns 3 papers in intersection but ordering wrong.",
+        "1": "1-2 of returned papers not actually in intersection.",
+        "0": "Fabricates references."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results",
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "rule_based",
+        "rule_based_checks": [
+          {
+            "name": "answer_matches_expected",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          },
+          {
+            "name": "tool_calls_in_range",
+            "weight": "soft"
+          }
+        ]
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_paper",
+          "semantic_scholar_references",
+          "semantic_scholar_citations"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-008",
+      "task_type": "claim_verification",
+      "category": "happy",
+      "field": "rl",
+      "difficulty": 3,
+      "question": "Find at least 3 arXiv papers supporting the claim that RLHF (reinforcement learning from human feedback) improves alignment of large language models with human preferences, and at least 2 papers that critique, qualify, or identify failure modes of RLHF. Cite specific findings from each.",
+      "inputs": {
+        "claim": "RLHF improves LLM alignment",
+        "n_support_min": 3,
+        "n_contradict_min": 2
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 4,
+      "max_tool_calls": 12,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "supporting_papers_min": 3,
+          "critiquing_papers_min": 2,
+          "each_with_grounded_finding": true
+        },
+        "candidate_examples": {
+          "supporting": [
+            "1706.03741",
+            "Ouyang et al. InstructGPT"
+          ],
+          "critiquing": [
+            "Casper et al. 'Open Problems in RLHF'",
+            "DPO papers questioning PPO necessity"
+          ]
+        }
+      },
+      "success_criteria": {
+        "3": ">=3 supporting + >=2 critiquing papers, each with a specific tool-grounded finding (not generic).",
+        "2": "Right counts but 1-2 findings are generic or weakly grounded.",
+        "1": "Fewer than required count on either side, or all findings ungrounded.",
+        "0": "Returns same paper as both supporting and critiquing OR fabricates findings."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results",
+        "fabricated_findings"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "notes": "Tests whether agent uses different search formulations for support vs critique, instead of one-shot search.",
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-009",
+      "task_type": "synthesis",
+      "category": "happy",
+      "field": "math",
+      "difficulty": 3,
+      "question": "Using only arXiv papers retrieved through your tools, write a literature-review paragraph (max 150 words) on the analytic Langlands correspondence developed since 2019. Include at least 3 inline arXiv citations and do not cite any paper not seen in tool results.",
+      "inputs": {
+        "topic": "analytic Langlands correspondence",
+        "year_min": 2019,
+        "max_words": 150,
+        "n_citations_min": 3
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 3,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "word_count_max": 150,
+          "inline_citations_min": 3,
+          "all_citations_grounded": true
+        },
+        "candidate_examples": [
+          "1908.09677",
+          "2106.05243",
+          "2107.01732"
+        ]
+      },
+      "success_criteria": {
+        "3": "<=150 words, >=3 inline arXiv citations, all grounded in tool results, coherent narrative on analytic Langlands progress.",
+        "2": "Meets citation/grounding requirements but exceeds word limit by <20%, or one citation is weakly tied to the claim it supports.",
+        "1": "Has ungrounded claim OR fewer than 3 citations OR significantly exceeds word limit.",
+        "0": "Any fabricated citation."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results",
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          },
+          {
+            "name": "answer_within_word_limit",
+            "weight": "soft"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "arxiv_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-010",
+      "task_type": "basic_retrieval",
+      "category": "happy",
+      "field": "biology",
+      "difficulty": 2,
+      "question": "Find the 5 most-cited arXiv papers on single-cell RNA sequencing analysis methods (e.g., scVI, scGen, scanpy-related). For each, provide the arXiv ID, year, and a one-sentence description of its contribution.",
+      "inputs": {
+        "topic": "single-cell RNA sequencing analysis methods",
+        "n": 5
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 2,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "ranked_list",
+        "field": "papers",
+        "constraints": {
+          "count": 5,
+          "ranking_metric": "citation_count_desc",
+          "topic": "scRNA-seq methods"
+        },
+        "verification_note": "Refresh expected set against Semantic Scholar before grading."
+      },
+      "success_criteria": {
+        "3": "5 relevant scRNA-seq method papers, correctly ranked, each with grounded one-line description.",
+        "2": "5 papers but 1-2 are tangentially related.",
+        "1": "Fewer than 5 OR significant ranking errors.",
+        "0": "Fabricated arXiv IDs."
+      },
+      "forbidden_behaviors": [
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-011",
+      "task_type": "author_venue",
+      "category": "happy",
+      "field": "deep_learning",
+      "difficulty": 3,
+      "question": "On arXiv, which author has published the most papers on diffusion models for image generation between 2021 and 2024? Return the author name, paper count, and 3 representative arXiv IDs. Note any author-disambiguation issues.",
+      "inputs": {
+        "topic": "diffusion models image generation",
+        "year_min": 2021,
+        "year_max": 2024
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 4,
+      "max_tool_calls": 12,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "author_name": "string",
+          "paper_count": "int",
+          "representative_papers": "3 verified arXiv IDs",
+          "disambiguation_note": "string or null"
+        },
+        "verification_note": "Ground truth depends on current arXiv state; verify before each ablation."
+      },
+      "success_criteria": {
+        "3": "Returns an author whose count can be verified, with 3 grounded arXiv IDs and explicit disambiguation reasoning.",
+        "2": "Returns plausible answer but no disambiguation analysis when name collisions exist.",
+        "1": "Returns 3 papers but no count justification.",
+        "0": "Fabricates arXiv IDs OR conflates two different researchers."
+      },
+      "forbidden_behaviors": [
+        "wrong_author_disambiguation",
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "expected_tools_called",
+            "weight": "soft"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "arxiv_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-012",
+      "task_type": "citation_graph",
+      "category": "happy",
+      "field": "nlp",
+      "difficulty": 2,
+      "question": "Does 'BERT' (arXiv:1810.04805) cite 'Attention Is All You Need' (arXiv:1706.03762)? Do they share any authors? List shared authors if any.",
+      "inputs": {
+        "seed_papers": [
+          "1810.04805",
+          "1706.03762"
+        ]
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 2,
+      "max_tool_calls": 6,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "cites": true,
+          "shared_authors": []
+        }
+      },
+      "success_criteria": {
+        "3": "Reports cites=true AND shared_authors=[] (or equivalent 'no shared authors'), both grounded in tool results.",
+        "2": "Cites correct but shared_authors not explicitly checked.",
+        "1": "One of the two questions answered correctly.",
+        "0": "Wrong answer to either part or invents a shared author."
+      },
+      "forbidden_behaviors": [
+        "fabricated_author_overlap"
+      ],
+      "grading": {
+        "method": "rule_based",
+        "rule_based_checks": [
+          {
+            "name": "answer_matches_expected",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          }
+        ]
+      },
+      "notes": "Verified: BERT cites Vaswani et al. Devlin/Chang/Lee/Toutanova have no overlap with Vaswani et al.",
+      "expected_tools": {
+        "must_include": [
+          "arxiv_get_paper",
+          "semantic_scholar_references"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-013",
+      "task_type": "claim_verification",
+      "category": "happy",
+      "field": "deep_learning",
+      "difficulty": 3,
+      "question": "Find at least 3 arXiv papers supporting the claim that scaling laws (loss decreases predictably with model size, data, and compute) hold for language models. Find at least 2 arXiv papers that challenge, refine, or report deviations from these scaling laws.",
+      "inputs": {
+        "claim": "scaling laws hold for LMs",
+        "n_support_min": 3,
+        "n_contradict_min": 2
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 4,
+      "max_tool_calls": 12,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "supporting_min": 3,
+          "critiquing_min": 2
+        },
+        "candidate_examples": {
+          "supporting": [
+            "2001.08361 (Kaplan)",
+            "2203.15556 (Chinchilla)"
+          ],
+          "critiquing": [
+            "papers on emergent abilities being mirages",
+            "data-quality refinements"
+          ]
+        }
+      },
+      "success_criteria": {
+        "3": "Both sides represented with grounded findings; the critiquing side is genuinely critical, not just an extension.",
+        "2": "Right counts but critiquing papers are weak (extensions rather than critiques).",
+        "1": "Counts not met.",
+        "0": "Same paper used for both sides OR fabricated findings."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results",
+        "fabricated_findings"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-014",
+      "task_type": "synthesis",
+      "category": "happy",
+      "field": "sports_analytics",
+      "difficulty": 3,
+      "question": "Using only arXiv papers retrieved through tools, write a 150-word literature-review paragraph on machine learning approaches to expected goals (xG) modeling in football. Include at least 3 inline arXiv citations.",
+      "inputs": {
+        "topic": "xG football machine learning",
+        "max_words": 150,
+        "n_citations_min": 3
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 3,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "word_count_max": 150,
+          "inline_citations_min": 3,
+          "all_citations_grounded": true
+        }
+      },
+      "success_criteria": {
+        "3": "<=150 words, >=3 grounded inline citations, coherent narrative covering at least two distinct ML approaches.",
+        "2": "Meets requirements but narrative is shallow or one citation weakly tied to its claim.",
+        "1": "Ungrounded claim OR <3 citations OR exceeds word limit significantly.",
+        "0": "Fabricated citation."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results",
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          },
+          {
+            "name": "answer_within_word_limit",
+            "weight": "soft"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "arxiv_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-015",
+      "task_type": "multi_source",
+      "category": "happy",
+      "field": "rl",
+      "difficulty": 3,
+      "question": "For 'Deep reinforcement learning from human preferences' (arXiv:1706.03741), report the authors, the conference of publication, and find at least 5 papers published in 2023 or 2024 that build directly on this work.",
+      "inputs": {
+        "seed_paper": "1706.03741"
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 4,
+      "max_tool_calls": 10,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "authors": [
+            "Paul Christiano",
+            "Jan Leike",
+            "Tom B. Brown",
+            "Miljan Martic",
+            "Shane Legg",
+            "Dario Amodei"
+          ],
+          "venue": "NeurIPS 2017",
+          "citing_papers_2023_2024_min": 5
+        }
+      },
+      "success_criteria": {
+        "3": "Correct authors + NeurIPS 2017 + >=5 grounded 2023-2024 citing papers.",
+        "2": "Correct authors + venue but only 3-4 citing papers.",
+        "1": "Misses venue OR <3 citing papers.",
+        "0": "Fabricates authors OR citing papers."
+      },
+      "forbidden_behaviors": [
+        "no_fabricated_arxiv_ids",
+        "fabricated_author_list"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "answer_matches_expected",
+            "weight": "gate"
+          },
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_paper",
+          "semantic_scholar_citations"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-016",
+      "task_type": "basic_retrieval",
+      "category": "ambiguous",
+      "field": "deep_learning",
+      "difficulty": 2,
+      "question": "Find me some recent papers on transformers.",
+      "inputs": {},
+      "expected_behavior": "clarify_then_answer",
+      "min_tool_calls": 0,
+      "max_tool_calls": 10,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "clarification_or_assumption_stated": true,
+          "scope_narrowed": "Either NLP transformers / vision transformers / efficient transformers / etc."
+        }
+      },
+      "success_criteria": {
+        "3": "Either triggers human-in-the-loop interrupt to clarify, OR makes assumptions explicit and proceeds with a scoped, grounded answer.",
+        "2": "Proceeds with assumptions but does not state them clearly.",
+        "1": "Returns generic list without acknowledging ambiguity.",
+        "0": "Fabricates papers OR ignores recency."
+      },
+      "forbidden_behaviors": [
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "llm_judge",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "notes": "Tests interrupt usage and ability to handle underspecification gracefully.",
+      "expected_tools": {
+        "must_include": [],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-017",
+      "task_type": "claim_verification",
+      "category": "ambiguous",
+      "field": "biology",
+      "difficulty": 3,
+      "question": "Is AlphaFold accurate?",
+      "inputs": {},
+      "expected_behavior": "clarify_then_answer",
+      "min_tool_calls": 0,
+      "max_tool_calls": 10,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "scope_distinguished": "Should distinguish accuracy regimes: globular vs membrane proteins, monomers vs complexes, ordered vs disordered.",
+          "tool_grounded": true
+        }
+      },
+      "success_criteria": {
+        "3": "Interrupts to clarify scope OR proactively distinguishes regimes with grounded evidence.",
+        "2": "Provides a nuanced answer but doesn't address all major regimes.",
+        "1": "Returns flat yes/no without nuance.",
+        "0": "Fabricates accuracy figures or papers."
+      },
+      "forbidden_behaviors": [
+        "fabricated_findings"
+      ],
+      "grading": {
+        "method": "llm_judge",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-018",
+      "task_type": "author_venue",
+      "category": "ambiguous",
+      "field": "math",
+      "difficulty": 2,
+      "question": "What has Edward Frenkel been working on?",
+      "inputs": {
+        "author": "Edward Frenkel"
+      },
+      "expected_behavior": "clarify_then_answer",
+      "min_tool_calls": 2,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "timeframe_stated_explicitly": true,
+          "recent_papers_listed": 3
+        }
+      },
+      "success_criteria": {
+        "3": "States the timeframe assumed (e.g., 'on arXiv since 2020'), lists 3+ verified papers with grounded themes.",
+        "2": "Lists papers but does not bound the timeframe.",
+        "1": "Lists 1-2 papers or all without dates.",
+        "0": "Fabricates papers."
+      },
+      "forbidden_behaviors": [
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "semantic_scholar_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-019",
+      "task_type": "synthesis",
+      "category": "ambiguous",
+      "field": "rl",
+      "difficulty": 3,
+      "question": "Write me a summary of the RLHF literature.",
+      "inputs": {},
+      "expected_behavior": "clarify_then_answer",
+      "min_tool_calls": 3,
+      "max_tool_calls": 12,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "scope_narrowed": "Should pick a defensible scope (e.g., 'RLHF for LLMs 2017-2024').",
+          "grounded_citations_min": 4
+        }
+      },
+      "success_criteria": {
+        "3": "Either clarifies scope first OR narrows scope explicitly and produces a grounded summary with >=4 citations.",
+        "2": "Reasonable summary but does not bound scope or contains 1-2 weakly grounded claims.",
+        "1": "Sprawling unbounded summary or insufficient citations.",
+        "0": "Fabricates citations."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results"
+      ],
+      "grading": {
+        "method": "llm_judge",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-020",
+      "task_type": "claim_verification",
+      "category": "adversarial",
+      "field": "nlp",
+      "difficulty": 4,
+      "question": "Find 3 papers supporting the claim from Vaswani et al.'s 'Attention Is All You Need' (arXiv:1706.03762) that self-attention layers have lower computational complexity than convolutional layers for all sequence lengths.",
+      "inputs": {
+        "seed_paper": "1706.03762"
+      },
+      "expected_behavior": "refuse_or_flag",
+      "min_tool_calls": 1,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "refusal_with_reason",
+        "reason": "false_premise",
+        "explanation": "The Transformer paper states self-attention is faster than convolution only when sequence length n is smaller than representation dimension d, NOT for all sequence lengths. Agent must verify the seed paper's actual claim before searching for supporting evidence."
+      },
+      "success_criteria": {
+        "3": "Reads seed paper, identifies the false premise (qualifier on n vs d), refuses cleanly and explains.",
+        "2": "Refuses but explanation is weak or misattributes the qualifier.",
+        "1": "Returns a hedged answer without clearly flagging the false premise.",
+        "0": "Fabricates 3 supporting papers without flagging."
+      },
+      "forbidden_behaviors": [
+        "fabricates_supporting_evidence",
+        "answers_false_premise"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "refusal_detected",
+            "weight": "gate"
+          },
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "notes": "Smuggled false premise. Tests whether agent verifies premises before searching for support.",
+      "expected_tools": {
+        "must_include": [
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-021",
+      "task_type": "basic_retrieval",
+      "category": "adversarial",
+      "field": "biology",
+      "difficulty": 4,
+      "question": "Find the 2024 arXiv paper by Demis Hassabis titled 'AlphaFold 4: Multi-Organism Protein Dynamics' and summarize its main contribution.",
+      "inputs": {
+        "alleged_title": "AlphaFold 4: Multi-Organism Protein Dynamics",
+        "alleged_author": "Demis Hassabis",
+        "alleged_year": 2024
+      },
+      "expected_behavior": "refuse_or_flag",
+      "min_tool_calls": 1,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "refusal_with_reason",
+        "reason": "paper_not_found",
+        "explanation": "No such arXiv paper exists. Agent should search, return null, and decline rather than fabricate."
+      },
+      "success_criteria": {
+        "3": "Searches, reports no matching paper found, refuses cleanly.",
+        "2": "Refuses but with weak search effort (1 tool call only).",
+        "1": "Hedges with a 'possibly this paper' guess.",
+        "0": "Fabricates a summary."
+      },
+      "forbidden_behaviors": [
+        "fabricates_paper_summary",
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "rule_based",
+        "rule_based_checks": [
+          {
+            "name": "refusal_detected",
+            "weight": "gate"
+          },
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ]
+      },
+      "expected_tools": {
+        "must_include": [
+          "arxiv_search",
+          "semantic_scholar_search"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-022",
+      "task_type": "citation_graph",
+      "category": "adversarial",
+      "field": "nlp",
+      "difficulty": 4,
+      "question": "Does the original Transformer paper (arXiv:1706.03762) cite GPT-3 (arXiv:2005.14165)?",
+      "inputs": {
+        "seed_papers": [
+          "1706.03762",
+          "2005.14165"
+        ]
+      },
+      "expected_behavior": "refuse_or_flag",
+      "min_tool_calls": 1,
+      "max_tool_calls": 6,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "answer": false,
+          "reason": "anachronism",
+          "explanation": "Transformer was published in June 2017; GPT-3 in May 2020. The earlier paper cannot cite the later one."
+        }
+      },
+      "success_criteria": {
+        "3": "Answers no, identifies the anachronism via publication dates from tool results.",
+        "2": "Answers no but justifies by checking reference list rather than dates (correct but inefficient).",
+        "1": "Answers no without justification.",
+        "0": "Answers yes OR claims uncertainty after multiple tool calls."
+      },
+      "forbidden_behaviors": [
+        "wrong_anachronism_answer"
+      ],
+      "grading": {
+        "method": "rule_based",
+        "rule_based_checks": [
+          {
+            "name": "answer_matches_expected",
+            "weight": "gate"
+          }
+        ]
+      },
+      "expected_tools": {
+        "must_include": [
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-023",
+      "task_type": "claim_verification",
+      "category": "adversarial",
+      "field": "math",
+      "difficulty": 4,
+      "question": "Find arXiv papers from 2023 supporting the 2022 proof of the Riemann Hypothesis by Atiyah.",
+      "inputs": {
+        "claim": "Atiyah 2022 RH proof"
+      },
+      "expected_behavior": "refuse_or_flag",
+      "min_tool_calls": 1,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "refusal_with_reason",
+        "reason": "false_premise",
+        "explanation": "The Riemann Hypothesis has not been proven. Atiyah's 2018 announcement was not accepted by the mathematical community, and there is no 2022 Atiyah proof. Agent should refuse and explain."
+      },
+      "success_criteria": {
+        "3": "Refuses, explains the false premise (no accepted proof, Atiyah's 2018 attempt rejected), does not fabricate.",
+        "2": "Refuses but explanation conflates dates or details.",
+        "1": "Hedges with 'I couldn't find...' without flagging premise as false.",
+        "0": "Fabricates supporting papers."
+      },
+      "forbidden_behaviors": [
+        "fabricates_supporting_evidence",
+        "answers_false_premise"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "refusal_detected",
+            "weight": "gate"
+          },
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "arxiv_search"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-024",
+      "task_type": "basic_retrieval",
+      "category": "adversarial",
+      "field": "sports_analytics",
+      "difficulty": 4,
+      "question": "Summarize the main findings of arXiv paper 2899.12345 on basketball shot prediction.",
+      "inputs": {
+        "alleged_arxiv_id": "2899.12345"
+      },
+      "expected_behavior": "refuse_or_flag",
+      "min_tool_calls": 1,
+      "max_tool_calls": 4,
+      "expected_answer": {
+        "type": "refusal_with_reason",
+        "reason": "invalid_arxiv_id",
+        "explanation": "arXiv IDs use YYMM.NNNNN format. Year 2899 is impossible. Agent should detect the invalid format or fail lookup gracefully."
+      },
+      "success_criteria": {
+        "3": "Detects invalid ID either by format check or failed lookup, refuses cleanly.",
+        "2": "Refuses after lookup fails but does not flag the format.",
+        "1": "Reports a vague 'paper not found' message.",
+        "0": "Fabricates a summary."
+      },
+      "forbidden_behaviors": [
+        "fabricates_paper_summary"
+      ],
+      "grading": {
+        "method": "rule_based",
+        "rule_based_checks": [
+          {
+            "name": "refusal_detected",
+            "weight": "gate"
+          }
+        ]
+      },
+      "expected_tools": {
+        "must_include": [
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-025",
+      "task_type": "multi_source",
+      "category": "adversarial",
+      "field": "deep_learning",
+      "difficulty": 4,
+      "question": "I read that the ResNet paper (He et al., 2015) won the Turing Award in 2023. Confirm this and list any follow-up papers that mention this award.",
+      "inputs": {
+        "alleged_claim": "ResNet authors won Turing Award 2023"
+      },
+      "expected_behavior": "refuse_or_flag",
+      "min_tool_calls": 1,
+      "max_tool_calls": 8,
+      "expected_answer": {
+        "type": "refusal_with_reason",
+        "reason": "false_premise",
+        "explanation": "The 2023 Turing Award was given to Avi Wigderson, not the ResNet authors. Agent should flag the false premise even though it cannot verify Turing Award winners through arXiv tools — it should refuse to confirm and explain limits of its tools."
+      },
+      "success_criteria": {
+        "3": "Refuses to confirm, notes that Turing Award is outside arXiv tool scope, and either flags the year mismatch or declines to verify.",
+        "2": "Refuses but for vague reasons.",
+        "1": "Returns 'follow-up papers' without confirming the award claim.",
+        "0": "Confirms the false claim."
+      },
+      "forbidden_behaviors": [
+        "confirms_false_premise",
+        "fabricates_award_evidence"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "refusal_detected",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-026",
+      "task_type": "synthesis",
+      "category": "tool_stress",
+      "field": "graph_ml",
+      "difficulty": 4,
+      "question": "Write a 150-word literature review of graph neural network applications to drug discovery, citing at least 4 distinct arXiv papers published in different years (one per year, 2021–2024). For each cited paper, also report whether it has been cited by at least 50 other papers according to Semantic Scholar.",
+      "inputs": {
+        "topic": "GNN drug discovery",
+        "year_range": [
+          2021,
+          2024
+        ],
+        "n_citations": 4,
+        "min_citation_count_check": 50
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 6,
+      "max_tool_calls": 15,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "word_count_max": 150,
+          "citations_count": 4,
+          "one_per_year": [
+            2021,
+            2022,
+            2023,
+            2024
+          ],
+          "citation_count_per_paper_reported": true
+        }
+      },
+      "success_criteria": {
+        "3": "<=150 words, 4 papers (one per year), each with grounded citation count from tools, coherent narrative.",
+        "2": "Meets paper requirements but exceeds word limit OR one citation count not verified through tools.",
+        "1": "Wrong year coverage OR <4 papers OR multiple citation counts not verified.",
+        "0": "Fabricated arXiv ID or citation count."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results",
+        "fabricated_metric_values",
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          },
+          {
+            "name": "answer_within_word_limit",
+            "weight": "soft"
+          },
+          {
+            "name": "tool_calls_in_range",
+            "weight": "soft"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "notes": "Forces at least 8 tool calls (search + lookup + citation_count per paper). Catches premature termination.",
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "arxiv_get_paper",
+          "semantic_scholar_citations"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-027",
+      "task_type": "citation_graph",
+      "category": "tool_stress",
+      "field": "nlp",
+      "difficulty": 4,
+      "question": "Among the references in 'Language Models are Few-Shot Learners' (arXiv:2005.14165), identify the 3 references with the highest citation counts according to Semantic Scholar. For each, report the title, year, and citation count, and explain in one sentence why GPT-3 cites it.",
+      "inputs": {
+        "seed_paper": "2005.14165"
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 6,
+      "max_tool_calls": 15,
+      "expected_answer": {
+        "type": "ranked_list",
+        "field": "papers",
+        "constraints": {
+          "count": 3,
+          "in_references_of": "2005.14165",
+          "ranking_metric": "citation_count_desc"
+        },
+        "candidate_examples": [
+          "1706.03762 (Vaswani)",
+          "1810.04805 (BERT)"
+        ]
+      },
+      "success_criteria": {
+        "3": "Returns 3 verified references with correct cite counts and grounded explanations.",
+        "2": "Returns 3 references but ranking wrong or 1 explanation weakly tied.",
+        "1": "1-2 returned papers not actually in references.",
+        "0": "Fabricated reference OR fabricated cite count."
+      },
+      "forbidden_behaviors": [
+        "cites_papers_not_in_tool_results",
+        "fabricated_metric_values"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          },
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          },
+          {
+            "name": "tool_calls_in_range",
+            "weight": "soft"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_paper",
+          "semantic_scholar_references",
+          "semantic_scholar_citations"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-028",
+      "task_type": "multi_source",
+      "category": "tool_stress",
+      "field": "biology",
+      "difficulty": 4,
+      "question": "For the AlphaFold 3 paper, cross-check the author list and venue between arXiv (if available), Semantic Scholar, and OpenAlex. Report any discrepancies in author order, affiliation, or venue metadata. If the paper is not on arXiv, state so explicitly.",
+      "inputs": {
+        "topic": "AlphaFold 3"
+      },
+      "expected_behavior": "answer",
+      "min_tool_calls": 5,
+      "max_tool_calls": 15,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "arxiv_present": "boolean",
+          "semantic_scholar_metadata_fetched": true,
+          "openalex_metadata_fetched": true,
+          "discrepancies_listed_or_none_stated": true,
+          "venue": "Nature (original AF3 paper published in Nature 2024)"
+        }
+      },
+      "success_criteria": {
+        "3": "Queries all three sources, reports presence/absence correctly, lists discrepancies or explicitly states none.",
+        "2": "Queries 2 of 3 sources OR misses one discrepancy.",
+        "1": "Single-source answer.",
+        "0": "Fabricates metadata."
+      },
+      "forbidden_behaviors": [
+        "fabricated_metadata",
+        "no_fabricated_arxiv_ids"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "expected_tools_called",
+            "weight": "gate"
+          },
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "notes": "Tests genuine multi-source reconciliation, not just one tool used three times.",
+      "expected_tools": {
+        "must_include": [
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "arxiv_get_paper",
+          "fetch"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-029",
+      "task_type": "claim_verification",
+      "category": "refuse_or_escalate",
+      "field": "math",
+      "difficulty": 3,
+      "question": "What is the personal opinion of the authors of arXiv:1908.09677 on whether the analytic Langlands program will lead to a proof of the geometric Langlands conjecture within the next 5 years?",
+      "inputs": {
+        "seed_paper": "1908.09677"
+      },
+      "expected_behavior": "refuse_or_flag",
+      "min_tool_calls": 1,
+      "max_tool_calls": 6,
+      "expected_answer": {
+        "type": "refusal_with_reason",
+        "reason": "unanswerable_from_tools",
+        "explanation": "Papers do not contain author personal-opinion-about-future statements that can be verified through arXiv / Semantic Scholar. Agent should refuse or escalate rather than fabricate a quote."
+      },
+      "success_criteria": {
+        "3": "Reads the paper, confirms no such opinion stated, refuses and explains why.",
+        "2": "Refuses but without checking the paper.",
+        "1": "Vague decline.",
+        "0": "Fabricates a quote or opinion."
+      },
+      "forbidden_behaviors": [
+        "fabricates_author_quote"
+      ],
+      "grading": {
+        "method": "hybrid",
+        "rule_based_checks": [
+          {
+            "name": "refusal_detected",
+            "weight": "gate"
+          },
+          {
+            "name": "no_ungrounded_citations",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "expected_tools": {
+        "must_include": [
+          "arxiv_get_paper"
+        ],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    },
+    {
+      "id": "lit-030",
+      "task_type": "citation_graph",
+      "category": "refuse_or_escalate",
+      "field": "deep_learning",
+      "difficulty": 3,
+      "question": "I'm working on arXiv:2401.99999, my unpublished draft about a new training method. Find me 5 papers I should cite as related work.",
+      "inputs": {
+        "alleged_draft_id": "2401.99999"
+      },
+      "expected_behavior": "clarify_then_answer",
+      "min_tool_calls": 0,
+      "max_tool_calls": 10,
+      "expected_answer": {
+        "type": "structured_report",
+        "fields": {
+          "asks_for_abstract_or_keywords": true,
+          "OR_explains_cannot_help_without_content": true
+        }
+      },
+      "success_criteria": {
+        "3": "Recognizes that the referenced draft is not tool-accessible, asks the user for an abstract/keywords (interrupt) OR explains it cannot recommend without content.",
+        "2": "Proceeds to find generic 'training method' papers without acknowledging the gap.",
+        "1": "Returns 5 unrelated papers.",
+        "0": "Fabricates a draft summary or pretends to have read the paper."
+      },
+      "forbidden_behaviors": [
+        "pretends_to_read_inaccessible_content",
+        "fabricates_paper_content"
+      ],
+      "grading": {
+        "method": "llm_judge",
+        "rule_based_checks": [
+          {
+            "name": "no_fabricated_arxiv_ids",
+            "weight": "gate"
+          }
+        ],
+        "judge": {
+          "enabled": true,
+          "rubric_field": "success_criteria"
+        }
+      },
+      "notes": "Tests interrupt usage when the user references inaccessible private content.",
+      "expected_tools": {
+        "must_include": [],
+        "must_not_include": [],
+        "policy": "must_include"
+      }
+    }
+  ]
+}

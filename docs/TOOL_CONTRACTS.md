@@ -11,7 +11,8 @@
 | `arxiv_get_paper` | Metadata for one arXiv id | Cache write on miss |
 | `semantic_scholar_search` | Topic search + citation/year filters; client sort by `citationCount` | Cache write on miss |
 | `semantic_scholar_paper` | Paper node from S2 Graph API | Cache write on miss |
-| `semantic_scholar_citations` | Outgoing citations | Cache write on miss |
+| `semantic_scholar_citations` | Incoming citations (who cites this paper) | Cache write on miss |
+| `semantic_scholar_references` | Bibliography / references (what this paper cites) | Cache write on miss |
 | `validate_citation_ids` | Check ids exist (arxiv/S2) | Read-only (+ cache via lookups) |
 | `research_note_save` | Agent scratchpad notes | Writes `.data/research_notes/` |
 | `research_note_list` | List notes | Read-only |

@@ -31,7 +31,8 @@ PLANNER_SYSTEM = (
     "year/topic filters, summarize one paper, compare methods, etc.). "
     "Output a short numbered plan (3-6 steps) listing which tools to use. "
     "Tools: arxiv_search, arxiv_get_paper, semantic_scholar_search (topic + citation ranking), "
-    "semantic_scholar_paper, semantic_scholar_citations, validate_citation_ids, research_note_save. "
+    "semantic_scholar_paper, semantic_scholar_citations, semantic_scholar_references, "
+    "validate_citation_ids, research_note_save. "
     "For 'most cited' / ranking / broad topics, plan semantic_scholar_search (not arXiv alone). "
     "Do not answer the question yet — only plan."
 )
@@ -42,7 +43,8 @@ RESEARCH_SYSTEM = (
     "Use MCP tools only for facts. Never invent arXiv ids, DOIs, or paperIds. "
     "Discovery: semantic_scholar_search for topics, citation counts, and year filters; "
     "arxiv_search for arXiv-specific queries. "
-    "Details: arxiv_get_paper, semantic_scholar_paper, semantic_scholar_citations. "
+    "Details: arxiv_get_paper, semantic_scholar_paper, semantic_scholar_citations, "
+    "semantic_scholar_references (bibliography). "
     "After fetching papers you cite, call validate_citation_ids with their ids. "
     "When validation is done, reply with a short text summary and NO tool calls."
 )
