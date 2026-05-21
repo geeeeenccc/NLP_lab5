@@ -71,6 +71,8 @@ After `--run` / `--run-all`, the summary table is printed automatically. Columns
 | `score` | 0–3 (LLM judge for hybrid/llm_judge tasks; rules-only otherwise) |
 | `pass` | `Y` / `N` overall pass |
 | check columns (`answer`, `grounded`, `judge`, …) | `Y` met, `N` failed, `-` skipped, `.` N/A |
+| `time` | Agent run wall time from log (`run_end.wall_clock_s`) |
+| `tokens` | Sum of `llm_call.total_tokens` in agent log (agent only, not judge) |
 | `tools` | unique tools used / expected `must_include` count |
 | `calls` | tool calls used / `min-max` allowed range |
 | `forbid` | forbidden-behavior violations or `none` |

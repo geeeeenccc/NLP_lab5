@@ -129,6 +129,24 @@ def list_tasks(tasks: list[dict[str, Any]]) -> None:
             print(f"  {t['id']:10}  {t.get('task_type', '?'):18}  {q}")
 
 
+def _resolve_log_path(log_path: str | Path) -> Path:
+    """Normalize log path (WSL /mnt/e/... vs Windows E:/...)."""
+    p = Path(log_path)
+    if p.is_file():
+        return p
+    s = str(log_path).replace("\\", "/")
+    if s.startswith("/mnt/") and len(s) > 8:
+        drive = s[5].upper()
+        rest = s[7:].lstrip("/")
+        win = Path(f"{drive}:/{rest}")
+        if win.is_file():
+            return win
+    alt = LAB5_ROOT / "logs" / Path(s).name
+    if alt.is_file():
+        return alt
+    return p
+
+
 def load_log_events(log_path: Path) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     if not log_path.exists():
@@ -161,6 +179,7 @@ def _collect_tool_results_text(events: list[dict[str, Any]]) -> str:
 
 
 def trajectory_from_log(log_path: Path, task_id: str | None = None) -> Trajectory:
+    log_path = _resolve_log_path(log_path)
     events = load_log_events(log_path)
     run_start = next((e for e in events if e.get("event_type") == "run_start"), {})
     run_end = next((e for e in reversed(events) if e.get("event_type") == "run_end"), None)
@@ -192,6 +211,58 @@ def trajectory_from_log(log_path: Path, task_id: str | None = None) -> Trajector
         run_end=run_end,
         events=events,
     )
+
+
+def _run_stats_from_events(
+    events: list[dict[str, Any]], run_end: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Agent run wall time and LLM tokens from log events."""
+    re = run_end or {}
+    llm_events = [e for e in events if e.get("event_type") == "llm_call"]
+    tokens = sum(int(e.get("total_tokens") or 0) for e in llm_events)
+    if not tokens:
+        tokens = int(re.get("total_tokens") or 0) or (
+            int(re.get("total_input_tokens") or 0) + int(re.get("total_output_tokens") or 0)
+        )
+    wall = re.get("wall_clock_s")
+    if wall is None and events:
+        start_ts = next((e.get("ts") for e in events if e.get("event_type") == "run_start"), None)
+        end_ts = re.get("ts")
+        if start_ts and end_ts:
+            try:
+                from datetime import datetime
+
+                t0 = datetime.fromisoformat(str(start_ts).replace("Z", "+00:00"))
+                t1 = datetime.fromisoformat(str(end_ts).replace("Z", "+00:00"))
+                wall = round((t1 - t0).total_seconds(), 2)
+            except (ValueError, TypeError):
+                wall = None
+    return {
+        "wall_clock_s": wall,
+        "total_tokens": tokens,
+        "total_llm_calls": int(re.get("total_llm_calls") or len(llm_events) or 0),
+    }
+
+
+def _run_stats_from_trajectory(traj: Trajectory) -> dict[str, Any]:
+    return _run_stats_from_events(traj.events, traj.run_end)
+
+
+def _run_stats_for_result(r: dict[str, Any]) -> dict[str, Any]:
+    """run_stats on eval JSON, or parse agent log via log_path."""
+    stats = r.get("run_stats")
+    if isinstance(stats, dict) and (
+        stats.get("wall_clock_s") is not None or stats.get("total_tokens")
+    ):
+        return stats
+    log_path = r.get("log_path")
+    if not log_path:
+        return {}
+    try:
+        traj = trajectory_from_log(_resolve_log_path(log_path), r.get("task_id"))
+        return _run_stats_from_trajectory(traj)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
 
 
 def _arxiv_ids_in_text(text: str) -> set[str]:
@@ -691,6 +762,7 @@ def grade_task(task: dict, traj: Trajectory) -> dict[str, Any]:
         "soft_pass_rate": round(soft_passed / soft_total, 3),
         "rule_score": rule_score,
         "derived_from_log": (traj.run_end or {}).get("derived_metrics"),
+        "run_stats": _run_stats_from_trajectory(traj),
     }
     if judge_result is not None:
         out["judge"] = {
@@ -1013,6 +1085,27 @@ def _check_cell(check: dict[str, Any] | None) -> str:
     return "Y" if check.get("passed") else "N"
 
 
+def _format_run_time(r: dict[str, Any]) -> str:
+    wall = (_run_stats_for_result(r) or {}).get("wall_clock_s")
+    if wall is None:
+        return "?"
+    try:
+        return f"{float(wall):.1f}s"
+    except (TypeError, ValueError):
+        return "?"
+
+
+def _format_run_tokens(r: dict[str, Any]) -> str:
+    tok = (_run_stats_for_result(r) or {}).get("total_tokens")
+    if tok is None:
+        return "?"
+    try:
+        n = int(tok)
+        return str(n) if n else "0"
+    except (TypeError, ValueError):
+        return "?"
+
+
 def _format_table(headers: list[str], rows: list[list[str]]) -> str:
     widths = [len(h) for h in headers]
     for row in rows:
@@ -1051,14 +1144,24 @@ def print_summary_table(
         }
     )
     check_headers = [_CHECK_COL_LABELS.get(n, n[:10]) for n in check_names]
-    headers = ["task", "score", "pass", *check_headers, "tools", "calls", "forbid"]
+    headers = ["task", "score", "pass", *check_headers, "time", "tokens", "tools", "calls", "forbid"]
 
     table_rows: list[list[str]] = []
     for r in results:
         tid = str(r.get("task_id", "?"))
         if r.get("error"):
             table_rows.append(
-                [tid, "ERR", "N", *(["."] * len(check_names)), "?", "?", r.get("error", "")[:20]]
+                [
+                    tid,
+                    "ERR",
+                    "N",
+                    *(["."] * len(check_names)),
+                    "?",
+                    "?",
+                    "?",
+                    "?",
+                    r.get("error", "")[:20],
+                ]
             )
             continue
         task = tasks_by_id.get(tid, {})
@@ -1073,6 +1176,8 @@ def print_summary_table(
                 str(r.get("score", "?")),
                 "Y" if r.get("passed") else "N",
                 *[_check_cell(checks_map.get(n)) for n in check_names],
+                _format_run_time(r),
+                _format_run_tokens(r),
                 _tools_used_expected(r, task),
                 _tool_calls_used_range(r, task),
                 forbid,
@@ -1084,10 +1189,28 @@ def print_summary_table(
     total = data.get("task_count", len(results))
     mean = data.get("mean_score", 0)
     graded = data.get("graded_at", "")
+    ok_results = [r for r in results if not r.get("error")]
+    total_wall = 0.0
+    total_tok = 0
+    for r in ok_results:
+        st = _run_stats_for_result(r)
+        if st.get("wall_clock_s") is not None:
+            try:
+                total_wall += float(st["wall_clock_s"])
+            except (TypeError, ValueError):
+                pass
+        if st.get("total_tokens"):
+            try:
+                total_tok += int(st["total_tokens"])
+            except (TypeError, ValueError):
+                pass
 
     print()
     print(f"Eval summary: {path}")
-    print(f"Model: {model_id}  |  passed: {passed}/{total}  |  mean_score: {mean}  |  graded: {graded}")
+    print(
+        f"Model: {model_id}  |  passed: {passed}/{total}  |  mean_score: {mean}  |  "
+        f"agent_time: {total_wall:.1f}s  |  agent_tokens: {total_tok}  |  graded: {graded}"
+    )
     print()
     print(_format_table(headers, table_rows))
     print()
