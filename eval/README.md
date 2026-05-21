@@ -45,8 +45,35 @@ py eval/run_eval.py --run lit-001 --no-fetch
 py eval/run_eval.py --run-all --no-fetch --pause 8
 
 # Re-grade from existing agent logs without re-running
+# Uses LAB5_MODEL_ID from env/.env to pick logs/log_{model}_{task_id}.json
+# Updates eval/results/eval_{model}_{task_id}.json and merges into eval_{model}_summary.json
 py eval/run_eval.py --evaluate-only --run lit-001
+py eval/run_eval.py --evaluate-only --run-all
+
+# Re-grade a specific model's logs (overrides LAB5_MODEL_ID)
+py eval/run_eval.py --evaluate-only --run-all --model meta-llama/llama-3.1-8b-instruct
+
+# Print results table from a saved batch summary (no agent run)
+py eval/run_eval.py --summary eval/results/eval_qwen3.5_4b_summary.json
 ```
+
+Hybrid / `llm_judge` tasks call `eval/llm_judge.py` (same `OPENAI_BASE_URL` / `OPENAI_API_KEY`, model from `LAB5_MODEL_JUDGE_ID`):
+
+```env
+LAB5_MODEL_JUDGE_ID=google/gemini-2.5-flash-001
+LAB5_JUDGE_TEMPERATURE=0.2
+```
+
+After `--run` / `--run-all`, the summary table is printed automatically. Columns:
+
+| Column | Meaning |
+|--------|---------|
+| `score` | 0–3 (LLM judge for hybrid/llm_judge tasks; rules-only otherwise) |
+| `pass` | `Y` / `N` overall pass |
+| check columns (`answer`, `grounded`, `judge`, …) | `Y` met, `N` failed, `-` skipped, `.` N/A |
+| `tools` | unique tools used / expected `must_include` count |
+| `calls` | tool calls used / `min-max` allowed range |
+| `forbid` | forbidden-behavior violations or `none` |
 
 Outputs:
 - Agent log: `logs/log_{model}_{task_id}.json`

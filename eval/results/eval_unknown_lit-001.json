@@ -1,0 +1,7 @@
+{
+  "task_id": "lit-001",
+  "passed": false,
+  "score": 0,
+  "error": "No module named 'langchain_core'",
+  "graded_at": "2026-05-20T18:18:25.311890+00:00"
+}

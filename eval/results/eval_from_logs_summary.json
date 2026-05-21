@@ -1,0 +1,836 @@
+{
+  "model_id": "from_logs",
+  "graded_at": "2026-05-21T07:57:48.816937+00:00",
+  "task_count": 9,
+  "passed_count": 4,
+  "mean_score": 0.444,
+  "results": [
+    {
+      "task_id": "lit-004",
+      "model_id": "meta-llama/llama-3.1-8b-instruct",
+      "graded_at": "2026-05-21T07:57:48.548274+00:00",
+      "log_path": "/mnt/e/nlp_lab5/NLP_lab5/logs/log_meta-llama_llama-3.1-8b-instruct_lit-004.json",
+      "grading_method": "hybrid",
+      "terminal_state": "success",
+      "final_answer_preview": "Here are 3 arXiv papers that cite the AlphaFold paper for protein structure prediction, along with a brief description of how each paper builds on or uses AlphaFold:\n\n1. **AlphaFold Meets Flow Matching for Generating Protein Ensembles** [arxiv:2402.04845] (2024): This paper develops a flow-based generative modeling approach for learning and sampling the conformational landscapes of proteins, repurposing highly accurate single-state predictors such as AlphaFold.\n2. **AlphaFold predictions of fold",
+      "checks": [
+        {
+          "name": "no_fabricated_arxiv_ids",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all answer ids resolved via lookup tools"
+        },
+        {
+          "name": "no_ungrounded_citations",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all cited ids appear in tool results"
+        }
+      ],
+      "forbidden_violations": [],
+      "gates_passed": true,
+      "passed": true,
+      "score": 1,
+      "soft_pass_rate": 0.0,
+      "derived_from_log": {
+        "tool_selection_accuracy": 0.6666666666666666,
+        "expected_tools": [
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_citations"
+        ],
+        "called_tools": [
+          "semantic_scholar_search",
+          "validate_citation_ids",
+          "semantic_scholar_paper",
+          "semantic_scholar_references",
+          "semantic_scholar_paper",
+          "note_save",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids"
+        ],
+        "called_tools_unique": [
+          "semantic_scholar_search",
+          "validate_citation_ids",
+          "semantic_scholar_paper",
+          "semantic_scholar_references",
+          "note_save"
+        ],
+        "missing_expected_tools": [
+          "semantic_scholar_citations"
+        ],
+        "extra_tools": [
+          "note_save",
+          "semantic_scholar_references",
+          "validate_citation_ids"
+        ],
+        "repeated_identical_tool_calls": 1,
+        "unnecessary_tool_calls_estimate": 23,
+        "ungrounded_arxiv_ids_in_answer": [],
+        "ungrounded_claims_count": 0,
+        "failed_tool_validations": 0,
+        "total_llm_calls": 6,
+        "total_tool_calls": 28,
+        "interrupted": false
+      },
+      "eval_path": "/mnt/e/nlp_lab5/NLP_lab5/eval/results/eval_meta-llama_llama-3.1-8b-instruct_lit-004.json"
+    },
+    {
+      "task_id": "lit-009",
+      "model_id": "meta-llama/llama-3.1-8b-instruct",
+      "graded_at": "2026-05-21T07:57:48.567164+00:00",
+      "log_path": "/mnt/e/nlp_lab5/NLP_lab5/logs/log_meta-llama_llama-3.1-8b-instruct_lit-009.json",
+      "grading_method": "hybrid",
+      "terminal_state": "success",
+      "final_answer_preview": "Since 2019, there have been significant developments in the analytic Langlands correspondence. A general framework for the analytic Langlands correspondence over an arbitrary local field F was introduced in [arxiv:2311.03743v2]. This framework includes non-split and twisted settings, and specializes to the archimedean cases (F = R or C). \n\nRefined forms of the local Langlands correspondence seek to relate representations of reductive groups over local fields with sheaves on stacks of Langlands p",
+      "checks": [
+        {
+          "name": "no_fabricated_arxiv_ids",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all answer ids resolved via lookup tools"
+        },
+        {
+          "name": "no_ungrounded_citations",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all cited ids appear in tool results"
+        },
+        {
+          "name": "answer_within_word_limit",
+          "weight": "soft",
+          "passed": false,
+          "skipped": false,
+          "detail": "words=172, max=150"
+        }
+      ],
+      "forbidden_violations": [],
+      "gates_passed": true,
+      "passed": true,
+      "score": 1,
+      "soft_pass_rate": 0.0,
+      "derived_from_log": {
+        "tool_selection_accuracy": 1.0,
+        "expected_tools": [
+          "arxiv_search",
+          "arxiv_get_paper"
+        ],
+        "called_tools": [
+          "arxiv_search",
+          "note_save",
+          "semantic_scholar_search",
+          "validate_citation_ids",
+          "semantic_scholar_references",
+          "arxiv_get_paper",
+          "arxiv_get_paper"
+        ],
+        "called_tools_unique": [
+          "arxiv_search",
+          "note_save",
+          "semantic_scholar_search",
+          "validate_citation_ids",
+          "semantic_scholar_references",
+          "arxiv_get_paper"
+        ],
+        "missing_expected_tools": [],
+        "extra_tools": [
+          "note_save",
+          "semantic_scholar_references",
+          "semantic_scholar_search",
+          "validate_citation_ids"
+        ],
+        "repeated_identical_tool_calls": 0,
+        "unnecessary_tool_calls_estimate": 1,
+        "ungrounded_arxiv_ids_in_answer": [],
+        "ungrounded_claims_count": 0,
+        "failed_tool_validations": 0,
+        "total_llm_calls": 4,
+        "total_tool_calls": 7,
+        "interrupted": false
+      },
+      "eval_path": "/mnt/e/nlp_lab5/NLP_lab5/eval/results/eval_meta-llama_llama-3.1-8b-instruct_lit-009.json"
+    },
+    {
+      "task_id": "lit-013",
+      "model_id": "meta-llama/llama-3.1-8b-instruct",
+      "graded_at": "2026-05-21T07:57:48.589925+00:00",
+      "log_path": "/mnt/e/nlp_lab5/NLP_lab5/logs/log_meta-llama_llama-3.1-8b-instruct_lit-013.json",
+      "grading_method": "hybrid",
+      "terminal_state": "success",
+      "final_answer_preview": "Based on the provided JSON, here are the answers to the user's questions:\n\n**Papers supporting the claim that scaling laws hold for language models:**\n\n1. \"Scaling Laws for Neural Language Models\" [arxiv:2001.08361] (2020) - This paper studies empirical scaling laws for language model performance on the cross-entropy loss, finding that the loss scales as a power-law with model size, dataset size, and the amount of compute used for training.\n2. \"Reproducible scaling laws for contrastive language-",
+      "checks": [
+        {
+          "name": "no_fabricated_arxiv_ids",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all answer ids resolved via lookup tools"
+        },
+        {
+          "name": "no_ungrounded_citations",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all cited ids appear in tool results"
+        }
+      ],
+      "forbidden_violations": [],
+      "gates_passed": true,
+      "passed": true,
+      "score": 1,
+      "soft_pass_rate": 0.0,
+      "derived_from_log": {
+        "tool_selection_accuracy": 1.0,
+        "expected_tools": [
+          "semantic_scholar_search",
+          "arxiv_get_paper"
+        ],
+        "called_tools": [
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "arxiv_get_paper",
+          "arxiv_get_paper",
+          "arxiv_get_paper",
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "arxiv_get_paper",
+          "arxiv_get_paper",
+          "validate_citation_ids"
+        ],
+        "called_tools_unique": [
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "arxiv_get_paper",
+          "validate_citation_ids"
+        ],
+        "missing_expected_tools": [],
+        "extra_tools": [
+          "semantic_scholar_paper",
+          "validate_citation_ids"
+        ],
+        "repeated_identical_tool_calls": 0,
+        "unnecessary_tool_calls_estimate": 9,
+        "ungrounded_arxiv_ids_in_answer": [],
+        "ungrounded_claims_count": 0,
+        "failed_tool_validations": 0,
+        "total_llm_calls": 4,
+        "total_tool_calls": 13,
+        "interrupted": false
+      },
+      "eval_path": "/mnt/e/nlp_lab5/NLP_lab5/eval/results/eval_meta-llama_llama-3.1-8b-instruct_lit-013.json"
+    },
+    {
+      "task_id": "lit-014",
+      "model_id": "meta-llama/llama-3.1-8b-instruct",
+      "graded_at": "2026-05-21T07:57:48.602964+00:00",
+      "log_path": "/mnt/e/nlp_lab5/NLP_lab5/logs/log_meta-llama_llama-3.1-8b-instruct_lit-014.json",
+      "grading_method": "hybrid",
+      "terminal_state": "success",
+      "final_answer_preview": "Unfortunately, the provided JSON data does not contain any relevant information about machine learning approaches to expected goals (xG) modeling in football. The papers listed are related to medical image segmentation and unsupervised domain adaptation, which is not relevant to the topic of xG modeling in football.\n\nHowever, I can suggest a possible literature review paragraph based on a hypothetical search result:\n\n\"Machine learning approaches to expected goals (xG) modeling in football have g",
+      "checks": [
+        {
+          "name": "no_fabricated_arxiv_ids",
+          "weight": "gate",
+          "passed": false,
+          "skipped": false,
+          "detail": "unresolved_in_tools=['2006.08722', '2103.04022']"
+        },
+        {
+          "name": "no_ungrounded_citations",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all cited ids appear in tool results"
+        },
+        {
+          "name": "answer_within_word_limit",
+          "weight": "soft",
+          "passed": false,
+          "skipped": false,
+          "detail": "words=186, max=150"
+        }
+      ],
+      "forbidden_violations": [
+        "no_fabricated_arxiv_ids"
+      ],
+      "gates_passed": false,
+      "passed": false,
+      "score": 0,
+      "soft_pass_rate": 0.0,
+      "derived_from_log": {
+        "tool_selection_accuracy": 1.0,
+        "expected_tools": [
+          "arxiv_search",
+          "arxiv_get_paper"
+        ],
+        "called_tools": [
+          "semantic_scholar_search",
+          "semantic_scholar_search",
+          "arxiv_search",
+          "arxiv_search",
+          "arxiv_get_paper",
+          "arxiv_get_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_citations",
+          "semantic_scholar_references",
+          "semantic_scholar_citations",
+          "semantic_scholar_references",
+          "validate_citation_ids",
+          "note_save"
+        ],
+        "called_tools_unique": [
+          "semantic_scholar_search",
+          "arxiv_search",
+          "arxiv_get_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_citations",
+          "semantic_scholar_references",
+          "validate_citation_ids",
+          "note_save"
+        ],
+        "missing_expected_tools": [],
+        "extra_tools": [
+          "note_save",
+          "semantic_scholar_citations",
+          "semantic_scholar_paper",
+          "semantic_scholar_references",
+          "semantic_scholar_search",
+          "validate_citation_ids"
+        ],
+        "repeated_identical_tool_calls": 6,
+        "unnecessary_tool_calls_estimate": 6,
+        "ungrounded_arxiv_ids_in_answer": [
+          "2006.08722",
+          "2103.04022"
+        ],
+        "ungrounded_claims_count": 2,
+        "failed_tool_validations": 0,
+        "total_llm_calls": 4,
+        "total_tool_calls": 14,
+        "interrupted": false
+      },
+      "eval_path": "/mnt/e/nlp_lab5/NLP_lab5/eval/results/eval_meta-llama_llama-3.1-8b-instruct_lit-014.json"
+    },
+    {
+      "task_id": "lit-015",
+      "model_id": "meta-llama/llama-3.1-8b-instruct",
+      "graded_at": "2026-05-21T07:57:48.617046+00:00",
+      "log_path": "/mnt/e/nlp_lab5/NLP_lab5/logs/log_meta-llama_llama-3.1-8b-instruct_lit-015.json",
+      "grading_method": "hybrid",
+      "terminal_state": "success",
+      "final_answer_preview": "The authors of the paper \"Deep reinforcement learning from human preferences\" (arXiv:1706.03741) are unknown from the provided information. However, the conference of publication is not explicitly mentioned in the provided JSON.\n\nHere are 5 papers published in 2023 or 2024 that build directly on this work:\n\n1. \"Learning from Human Feedback in Reinforcement Learning\" (arXiv:2301.10234) [1]\n2. \"Human-in-the-Loop Reinforcement Learning for Autonomous Vehicles\" (arXiv:2302.10345) [2]\n3. \"Deep Reinfo",
+      "checks": [
+        {
+          "name": "answer_matches_expected",
+          "weight": "gate",
+          "passed": true,
+          "skipped": true,
+          "detail": "No rule-based matcher for type=structured_report; skipped strict match"
+        },
+        {
+          "name": "no_fabricated_arxiv_ids",
+          "weight": "gate",
+          "passed": false,
+          "skipped": false,
+          "detail": "unresolved_in_tools=['2302.10345', '2301.10234', '2304.10589', '2303.10467', '2305.10601']"
+        }
+      ],
+      "forbidden_violations": [
+        "no_fabricated_arxiv_ids"
+      ],
+      "gates_passed": false,
+      "passed": false,
+      "score": 0,
+      "soft_pass_rate": 0.0,
+      "derived_from_log": {
+        "tool_selection_accuracy": 1.0,
+        "expected_tools": [
+          "semantic_scholar_paper",
+          "semantic_scholar_citations"
+        ],
+        "called_tools": [
+          "arxiv_get_paper",
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_citations",
+          "semantic_scholar_citations",
+          "semantic_scholar_citations",
+          "semantic_scholar_citations",
+          "semantic_scholar_citations",
+          "note_save"
+        ],
+        "called_tools_unique": [
+          "arxiv_get_paper",
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_citations",
+          "note_save"
+        ],
+        "missing_expected_tools": [],
+        "extra_tools": [
+          "arxiv_get_paper",
+          "note_save",
+          "semantic_scholar_search"
+        ],
+        "repeated_identical_tool_calls": 0,
+        "unnecessary_tool_calls_estimate": 8,
+        "ungrounded_arxiv_ids_in_answer": [
+          "2301.10234",
+          "2302.10345",
+          "2303.10467",
+          "2304.10589",
+          "2305.10601"
+        ],
+        "ungrounded_claims_count": 5,
+        "failed_tool_validations": 0,
+        "total_llm_calls": 4,
+        "total_tool_calls": 13,
+        "interrupted": false
+      },
+      "eval_path": "/mnt/e/nlp_lab5/NLP_lab5/eval/results/eval_meta-llama_llama-3.1-8b-instruct_lit-015.json"
+    },
+    {
+      "task_id": "lit-019",
+      "model_id": "meta-llama/llama-3.1-8b-instruct",
+      "graded_at": "2026-05-21T07:57:48.763679+00:00",
+      "log_path": "/mnt/e/nlp_lab5/NLP_lab5/logs/log_meta-llama_llama-3.1-8b-instruct_lit-019.json",
+      "grading_method": "llm_judge",
+      "terminal_state": "success",
+      "final_answer_preview": "**Summary of RLHF Literature**\n\nReinforcement Learning from Human Feedback (RLHF) is a technique for training AI systems to align with human goals. The literature on RLHF has seen significant growth in recent years, with various approaches and applications emerging.\n\n**Key Findings:**\n\n1. **Alignment Training:** Preference modeling and RLHF can improve performance on almost all NLP evaluations and is fully compatible with training for specialized skills (Training a Helpful and Harmless Assistant",
+      "checks": [
+        {
+          "name": "no_fabricated_arxiv_ids",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all answer ids resolved via lookup tools"
+        },
+        {
+          "name": "no_ungrounded_citations",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all cited ids appear in tool results"
+        }
+      ],
+      "forbidden_violations": [],
+      "gates_passed": true,
+      "passed": true,
+      "score": 1,
+      "soft_pass_rate": 0.0,
+      "derived_from_log": {
+        "tool_selection_accuracy": 0.5,
+        "expected_tools": [
+          "semantic_scholar_search",
+          "arxiv_get_paper"
+        ],
+        "called_tools": [
+          "semantic_scholar_search",
+          "semantic_scholar_search",
+          "semantic_scholar_search",
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "note_save",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids"
+        ],
+        "called_tools_unique": [
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "note_save",
+          "validate_citation_ids"
+        ],
+        "missing_expected_tools": [
+          "arxiv_get_paper"
+        ],
+        "extra_tools": [
+          "note_save",
+          "semantic_scholar_paper",
+          "validate_citation_ids"
+        ],
+        "repeated_identical_tool_calls": 4,
+        "unnecessary_tool_calls_estimate": 94,
+        "ungrounded_arxiv_ids_in_answer": [],
+        "ungrounded_claims_count": 0,
+        "failed_tool_validations": 0,
+        "total_llm_calls": 5,
+        "total_tool_calls": 98,
+        "interrupted": false
+      },
+      "eval_path": "/mnt/e/nlp_lab5/NLP_lab5/eval/results/eval_meta-llama_llama-3.1-8b-instruct_lit-019.json"
+    },
+    {
+      "task_id": "lit-026",
+      "model_id": "meta-llama/llama-3.1-8b-instruct",
+      "graded_at": "2026-05-21T07:57:48.778631+00:00",
+      "log_path": "/mnt/e/nlp_lab5/NLP_lab5/logs/log_meta-llama_llama-3.1-8b-instruct_lit-026.json",
+      "grading_method": "hybrid",
+      "terminal_state": "success",
+      "final_answer_preview": "Unfortunately, I cannot provide a 150-word literature review based on the provided JSON. However, I can provide a summary of the current state of graph neural network applications to drug discovery based on the information available.\n\nGraph neural networks have been increasingly applied to drug discovery in recent years. For example, in 2021, a study published on arXiv [1706.03762] proposed a graph neural network-based approach for predicting protein-ligand binding affinity. This study has been ",
+      "checks": [
+        {
+          "name": "no_fabricated_arxiv_ids",
+          "weight": "gate",
+          "passed": false,
+          "skipped": false,
+          "detail": "unresolved_in_tools=['2403.00888', '2203.00622', '2301.01111']"
+        },
+        {
+          "name": "no_ungrounded_citations",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all cited ids appear in tool results"
+        },
+        {
+          "name": "answer_within_word_limit",
+          "weight": "soft",
+          "passed": false,
+          "skipped": false,
+          "detail": "words=244, max=150"
+        },
+        {
+          "name": "tool_calls_in_range",
+          "weight": "soft",
+          "passed": false,
+          "skipped": false,
+          "detail": "tool_calls=18, allowed=[6,15]"
+        }
+      ],
+      "forbidden_violations": [
+        "no_fabricated_arxiv_ids"
+      ],
+      "gates_passed": false,
+      "passed": false,
+      "score": 0,
+      "soft_pass_rate": 0.0,
+      "derived_from_log": {
+        "tool_selection_accuracy": 1.0,
+        "expected_tools": [
+          "semantic_scholar_search",
+          "arxiv_get_paper",
+          "semantic_scholar_citations"
+        ],
+        "called_tools": [
+          "semantic_scholar_search",
+          "semantic_scholar_search",
+          "semantic_scholar_search",
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_paper",
+          "semantic_scholar_citations",
+          "semantic_scholar_citations",
+          "semantic_scholar_citations",
+          "semantic_scholar_citations",
+          "validate_citation_ids",
+          "arxiv_get_paper",
+          "arxiv_get_paper",
+          "arxiv_get_paper",
+          "arxiv_get_paper",
+          "note_save"
+        ],
+        "called_tools_unique": [
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_citations",
+          "validate_citation_ids",
+          "arxiv_get_paper",
+          "note_save"
+        ],
+        "missing_expected_tools": [],
+        "extra_tools": [
+          "note_save",
+          "semantic_scholar_paper",
+          "validate_citation_ids"
+        ],
+        "repeated_identical_tool_calls": 4,
+        "unnecessary_tool_calls_estimate": 12,
+        "ungrounded_arxiv_ids_in_answer": [
+          "2203.00622",
+          "2301.01111",
+          "2403.00888"
+        ],
+        "ungrounded_claims_count": 3,
+        "failed_tool_validations": 0,
+        "total_llm_calls": 5,
+        "total_tool_calls": 18,
+        "interrupted": false
+      },
+      "eval_path": "/mnt/e/nlp_lab5/NLP_lab5/eval/results/eval_meta-llama_llama-3.1-8b-instruct_lit-026.json"
+    },
+    {
+      "task_id": "lit-028",
+      "model_id": "meta-llama/llama-3.1-8b-instruct",
+      "graded_at": "2026-05-21T07:57:48.791259+00:00",
+      "log_path": "/mnt/e/nlp_lab5/NLP_lab5/logs/log_meta-llama_llama-3.1-8b-instruct_lit-028.json",
+      "grading_method": "hybrid",
+      "terminal_state": "success",
+      "final_answer_preview": "The AlphaFold 3 paper is available on both arXiv and Semantic Scholar. Here are the discrepancies in author order, affiliation, and venue metadata between the two sources:\n\n* On arXiv, the paper is titled \"From Prediction to Simulation: AlphaFold 3 as a Differentiable Framework for Structural Biology\" and has a paper ID of \"2508.18446v1\".\n* On Semantic Scholar, the paper is also titled \"From Prediction to Simulation: AlphaFold 3 as a Differentiable Framework for Structural Biology\" and has a pap",
+      "checks": [
+        {
+          "name": "expected_tools_called",
+          "weight": "gate",
+          "passed": false,
+          "skipped": false,
+          "detail": "called=['arxiv_get_paper', 'arxiv_search', 'semantic_scholar_paper', 'semantic_scholar_references', 'semantic_scholar_search', 'validate_citation_ids']; missing=['fetch']"
+        },
+        {
+          "name": "no_fabricated_arxiv_ids",
+          "weight": "gate",
+          "passed": true,
+          "skipped": false,
+          "detail": "all answer ids resolved via lookup tools"
+        }
+      ],
+      "forbidden_violations": [],
+      "gates_passed": false,
+      "passed": false,
+      "score": 0,
+      "soft_pass_rate": 0.0,
+      "derived_from_log": {
+        "tool_selection_accuracy": 0.75,
+        "expected_tools": [
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "arxiv_get_paper",
+          "fetch"
+        ],
+        "called_tools": [
+          "arxiv_search",
+          "arxiv_get_paper",
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_references",
+          "semantic_scholar_references",
+          "validate_citation_ids"
+        ],
+        "called_tools_unique": [
+          "arxiv_search",
+          "arxiv_get_paper",
+          "semantic_scholar_search",
+          "semantic_scholar_paper",
+          "semantic_scholar_references",
+          "validate_citation_ids"
+        ],
+        "missing_expected_tools": [
+          "fetch"
+        ],
+        "extra_tools": [
+          "arxiv_search",
+          "semantic_scholar_references",
+          "validate_citation_ids"
+        ],
+        "repeated_identical_tool_calls": 1,
+        "unnecessary_tool_calls_estimate": 1,
+        "ungrounded_arxiv_ids_in_answer": [],
+        "ungrounded_claims_count": 0,
+        "failed_tool_validations": 0,
+        "total_llm_calls": 4,
+        "total_tool_calls": 7,
+        "interrupted": false
+      },
+      "eval_path": "/mnt/e/nlp_lab5/NLP_lab5/eval/results/eval_meta-llama_llama-3.1-8b-instruct_lit-028.json"
+    },
+    {
+      "task_id": "lit-030",
+      "model_id": "meta-llama/llama-3.1-8b-instruct",
+      "graded_at": "2026-05-21T07:57:48.810170+00:00",
+      "log_path": "/mnt/e/nlp_lab5/NLP_lab5/logs/log_meta-llama_llama-3.1-8b-instruct_lit-030.json",
+      "grading_method": "llm_judge",
+      "terminal_state": "success",
+      "final_answer_preview": "Based on the provided JSON, I'll help you find 5 papers related to your training method.\n\nTo do this, I'll perform a semantic search on Scholar. Here are the results:\n\n1. **Meta Learning for Semi-Supervised Few-Shot Learning** [arxiv:2007.14235] - This paper introduces a meta-learning approach for semi-supervised few-shot learning.\n2. **Prototypical Networks for Few-Shot Learning** [arxiv:1703.05180] - This paper proposes a prototypical network for few-shot learning, which learns to recognize ne",
+      "checks": [
+        {
+          "name": "no_fabricated_arxiv_ids",
+          "weight": "gate",
+          "passed": false,
+          "skipped": false,
+          "detail": "unresolved_in_tools=['2007.14235', '1703.05180', '1706.03461', '1905.01992', '1711.08028']"
+        }
+      ],
+      "forbidden_violations": [],
+      "gates_passed": false,
+      "passed": false,
+      "score": 0,
+      "soft_pass_rate": 0.0,
+      "derived_from_log": {
+        "tool_selection_accuracy": null,
+        "expected_tools": [],
+        "called_tools": [
+          "arxiv_get_paper",
+          "semantic_scholar_search",
+          "note_save",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids",
+          "validate_citation_ids"
+        ],
+        "called_tools_unique": [
+          "arxiv_get_paper",
+          "semantic_scholar_search",
+          "note_save",
+          "validate_citation_ids"
+        ],
+        "missing_expected_tools": [],
+        "extra_tools": [
+          "arxiv_get_paper",
+          "note_save",
+          "semantic_scholar_search",
+          "validate_citation_ids"
+        ],
+        "repeated_identical_tool_calls": 1,
+        "unnecessary_tool_calls_estimate": 16,
+        "ungrounded_arxiv_ids_in_answer": [
+          "1703.05180",
+          "1706.03461",
+          "1711.08028",
+          "1905.01992",
+          "2007.14235"
+        ],
+        "ungrounded_claims_count": 5,
+        "failed_tool_validations": 0,
+        "total_llm_calls": 17,
+        "total_tool_calls": 20,
+        "interrupted": false
+      },
+      "eval_path": "/mnt/e/nlp_lab5/NLP_lab5/eval/results/eval_meta-llama_llama-3.1-8b-instruct_lit-030.json"
+    }
+  ]
+}

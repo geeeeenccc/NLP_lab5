@@ -6,6 +6,8 @@ Batch eval runner + rule-based grader for Lab 5 literature agent.
   py eval/run_eval.py --run-all
   py eval/run_eval.py --run lit-001 lit-002
   py eval/run_eval.py --evaluate-only lit-001   # grade existing logs only
+  py eval/run_eval.py --evaluate-only --run-all --model meta-llama/llama-3.1-8b-instruct
+  py eval/run_eval.py --summary eval/results/eval_{model}_summary.json
 """
 
 from __future__ import annotations
@@ -26,6 +28,13 @@ from typing import Any
 LAB5_ROOT = Path(__file__).resolve().parents[1]
 if str(LAB5_ROOT) not in sys.path:
     sys.path.insert(0, str(LAB5_ROOT))
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(LAB5_ROOT / ".env")
+except ImportError:
+    pass
 
 TASKS_PATH = LAB5_ROOT / "eval" / "tasks.json"
 RESULTS_DIR = LAB5_ROOT / "eval" / "results"
@@ -311,7 +320,7 @@ def _paper_lookup_resolved(traj: Trajectory, arxiv_id: str) -> bool:
             return True
         if f'"id": "{arxiv_id}"' in blob and '"valid": true' in blob:
             return True
-    return norm in {_arxiv_ids_in_text(traj.tool_results_text)}
+    return norm in _arxiv_ids_in_text(traj.tool_results_text)
 
 
 def _check_no_fabricated_arxiv_ids(traj: Trajectory) -> CheckResult:
@@ -534,8 +543,43 @@ def _check_forbidden_behaviors(task: dict, traj: Trajectory, checks: list[CheckR
     return violations
 
 
+def _combine_scores(
+    *,
+    method: str,
+    gates_passed: bool,
+    violations: list[str],
+    soft_passed: int,
+    soft_total: int,
+    rule_score: int,
+    rule_passed: bool,
+    judge_score: int | None,
+    judge_passed: bool | None,
+) -> tuple[int, bool]:
+    """Merge rule-based and LLM judge scores."""
+    if violations or not gates_passed:
+        return 0, False
+
+    if judge_score is not None:
+        score = max(0, min(3, judge_score))
+        if method == "llm_judge":
+            return score, bool(judge_passed if judge_passed is not None else score >= 1)
+        # hybrid: judge sets quality; soft rule failures cap the score
+        if soft_total and soft_passed < soft_total:
+            if score == 3:
+                score = 2
+            elif soft_passed < soft_total * 0.5 and score > 1:
+                score = 1
+        return score, score >= 1
+
+    # rule_based only
+    return rule_score, rule_passed
+
+
 def grade_task(task: dict, traj: Trajectory) -> dict[str, Any]:
+    from eval.llm_judge import judge_task, should_use_llm_judge
+
     grading = task.get("grading") or {}
+    method = grading.get("method", "rule_based")
     check_specs = list(grading.get("rule_based_checks") or [])
     if not check_specs:
         check_specs = [
@@ -577,24 +621,57 @@ def grade_task(task: dict, traj: Trajectory) -> dict[str, Any]:
     soft_total = len(soft) or 1
 
     if violations or not gates_passed:
-        score = 0
-        passed = False
+        rule_score = 0
+        rule_passed = False
     elif soft_total and soft_passed == soft_total:
-        score = 3
-        passed = True
+        rule_score = 3
+        rule_passed = True
     elif soft_passed >= soft_total * 0.5:
-        score = 2
-        passed = True
+        rule_score = 2
+        rule_passed = True
     else:
-        score = 1
-        passed = gates_passed
+        rule_score = 1
+        rule_passed = gates_passed
 
-    return {
+    judge_result = None
+    judge_score: int | None = None
+    judge_passed: bool | None = None
+    if should_use_llm_judge(task) and gates_passed and not violations:
+        judge_result = judge_task(task, traj)
+        results.append(
+            CheckResult(
+                "llm_judge_success_criteria",
+                "gate",
+                judge_result.passed and not judge_result.error,
+                judge_result.rationale or judge_result.error or "no rationale",
+                skipped=bool(judge_result.error),
+            )
+        )
+        if judge_result.error:
+            judge_score = 0
+            judge_passed = False
+        else:
+            judge_score = judge_result.score
+            judge_passed = judge_result.passed
+
+    score, passed = _combine_scores(
+        method=method,
+        gates_passed=gates_passed,
+        violations=violations,
+        soft_passed=soft_passed,
+        soft_total=soft_total,
+        rule_score=rule_score,
+        rule_passed=rule_passed,
+        judge_score=judge_score,
+        judge_passed=judge_passed,
+    )
+
+    out: dict[str, Any] = {
         "task_id": task["id"],
         "model_id": traj.model_id,
         "graded_at": _now_iso(),
         "log_path": str(traj.log_path),
-        "grading_method": grading.get("method", "rule_based"),
+        "grading_method": method,
         "terminal_state": traj.terminal_state,
         "final_answer_preview": (traj.final_answer or "")[:500],
         "checks": [
@@ -612,18 +689,42 @@ def grade_task(task: dict, traj: Trajectory) -> dict[str, Any]:
         "passed": passed,
         "score": score,
         "soft_pass_rate": round(soft_passed / soft_total, 3),
+        "rule_score": rule_score,
         "derived_from_log": (traj.run_end or {}).get("derived_metrics"),
     }
+    if judge_result is not None:
+        out["judge"] = {
+            "model_id": judge_result.judge_model_id,
+            "score": judge_result.score,
+            "passed": judge_result.passed,
+            "rationale": judge_result.rationale,
+            "error": judge_result.error,
+            "raw_response_preview": (judge_result.raw_response or "")[:800],
+        }
+    return out
 
 
-def find_log_for_task(task_id: str) -> Path:
-    """Locate logs/log_{model}_{task_id}.json (most recent mtime if several)."""
-    matches = list(LOGS_DIR.glob(f"log_*_{_sanitize(task_id)}.json"))
-    if not matches:
+def resolve_target_model_id(cli_model: str | None = None) -> str:
+    """Model slug for logs/results: --model flag, else LAB5_MODEL_ID from env."""
+    if cli_model and cli_model.strip():
+        return cli_model.strip()
+    from agent.llm import resolve_llm_endpoint
+
+    _, model_id, _ = resolve_llm_endpoint()
+    return model_id
+
+
+def find_log_for_task(task_id: str, model_id: str) -> Path:
+    """Locate logs/log_{model}_{task_id}.json for the given model."""
+    from agent.run_logger import log_file_path
+
+    path = log_file_path(model_id, task_id)
+    if not path.is_file():
         raise FileNotFoundError(
-            f"No log for task {task_id} under {LOGS_DIR} (expected log_*_{task_id}.json)"
+            f"No log for task {task_id} and model {model_id!r}: expected {path}\n"
+            f"Run the agent first, or pass --model with an existing log's model id."
         )
-    return max(matches, key=lambda p: p.stat().st_mtime)
+    return path
 
 
 def eval_result_path(model_id: str, task_id: str) -> Path:
@@ -631,15 +732,65 @@ def eval_result_path(model_id: str, task_id: str) -> Path:
     return RESULTS_DIR / f"eval_{_sanitize(model_id)}_{_sanitize(task_id)}.json"
 
 
+def summary_path_for_model(model_id: str) -> Path:
+    return RESULTS_DIR / f"eval_{_sanitize(model_id)}_summary.json"
+
+
+def _model_id_from_results(results: list[dict[str, Any]]) -> str | None:
+    for r in results:
+        mid = r.get("model_id")
+        if mid and mid not in ("unknown", "from_logs"):
+            return str(mid)
+    return None
+
+
+def resolve_eval_model_id(
+    results: list[dict[str, Any]],
+    *,
+    cli_model: str | None = None,
+) -> str:
+    """Pick model slug for eval_* filenames (--model or LAB5_MODEL_ID)."""
+    if cli_model and cli_model.strip():
+        return cli_model.strip()
+    mid = _model_id_from_results(results)
+    if mid:
+        return mid
+    return resolve_target_model_id(None)
+
+
+def merge_summary_results(
+    model_id: str,
+    fresh_results: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Merge newly graded tasks into existing eval_{model}_summary.json by task_id."""
+    path = summary_path_for_model(model_id)
+    by_id: dict[str, dict[str, Any]] = {}
+    if path.exists():
+        try:
+            prior = json.loads(path.read_text(encoding="utf-8"))
+            for r in prior.get("results") or []:
+                tid = r.get("task_id")
+                if tid:
+                    by_id[str(tid)] = r
+        except (json.JSONDecodeError, OSError):
+            pass
+    for r in fresh_results:
+        tid = r.get("task_id")
+        if tid:
+            by_id[str(tid)] = r
+    order = {t["id"]: i for i, t in enumerate(_load_tasks())}
+    return sorted(by_id.values(), key=lambda x: order.get(x.get("task_id", ""), 9999))
+
+
 def save_eval_result(result: dict[str, Any], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-async def run_task(task: dict[str, Any], *, no_fetch: bool) -> Trajectory:
+async def run_task(task: dict[str, Any], *, no_fetch: bool, model_id: str) -> Trajectory:
     from agent.config import MAX_GRAPH_STEPS
     from agent.graph import build_graph_async
-    from agent.llm import is_llm_configured, llm_setup_hint, resolve_llm_endpoint
+    from agent.llm import is_llm_configured, llm_setup_hint
     from agent.run_logger import log_file_path, start_run_logger, stop_run_logger
 
     if not is_llm_configured():
@@ -647,12 +798,11 @@ async def run_task(task: dict[str, Any], *, no_fetch: bool) -> Trajectory:
 
     task_id = task["id"]
     thread_id = f"eval-{task_id}"
-    _, model_id, _ = resolve_llm_endpoint()
     log_path = log_file_path(model_id, task_id)
+    prev_model = os.environ.get("LAB5_MODEL_ID")
+    os.environ["LAB5_MODEL_ID"] = model_id
 
     if no_fetch:
-        import os
-
         os.environ["LAB5_MCP_FETCH"] = "0"
 
     app, _ = await build_graph_async()
@@ -663,35 +813,41 @@ async def run_task(task: dict[str, Any], *, no_fetch: bool) -> Trajectory:
     }
     t0 = time.perf_counter()
     try:
-        result = await app.ainvoke(
-            {
-                "research_question": task["question"],
-                "messages": [],
-                "facts": [],
-                "validated_ids": [],
-                "tool_calls_count": 0,
-                "validation_retry_count": 0,
-                "phase": "plan",
-            },
-            config=config,
-        )
-        interrupted = bool((await app.aget_state(config)).next)
-        stop_run_logger(
-            result if isinstance(result, dict) else dict(result),
-            task_id=task_id,
-            thread_id=thread_id,
-            interrupted=interrupted,
-            terminal_state="hitl_interrupt" if interrupted else None,
-        )
-    except Exception as exc:
-        crash = {"error": str(exc), "phase": "error"}
-        stop_run_logger(
-            crash,
-            task_id=task_id,
-            thread_id=thread_id,
-            terminal_state="crash",
-        )
-        raise
+        try:
+            result = await app.ainvoke(
+                {
+                    "research_question": task["question"],
+                    "messages": [],
+                    "facts": [],
+                    "validated_ids": [],
+                    "tool_calls_count": 0,
+                    "validation_retry_count": 0,
+                    "phase": "plan",
+                },
+                config=config,
+            )
+            interrupted = bool((await app.aget_state(config)).next)
+            stop_run_logger(
+                result if isinstance(result, dict) else dict(result),
+                task_id=task_id,
+                thread_id=thread_id,
+                interrupted=interrupted,
+                terminal_state="hitl_interrupt" if interrupted else None,
+            )
+        except Exception as exc:
+            crash = {"error": str(exc), "phase": "error"}
+            stop_run_logger(
+                crash,
+                task_id=task_id,
+                thread_id=thread_id,
+                terminal_state="crash",
+            )
+            raise
+        finally:
+            if prev_model is None:
+                os.environ.pop("LAB5_MODEL_ID", None)
+            else:
+                os.environ["LAB5_MODEL_ID"] = prev_model
     finally:
         elapsed = time.perf_counter() - t0
         print(f"  [{task_id}] finished in {elapsed:.1f}s - log: {log_path}")
@@ -705,21 +861,17 @@ async def run_and_grade(
     no_fetch: bool,
     evaluate_only: bool,
     pause_s: float,
+    model_id: str,
 ) -> dict[str, Any]:
     task_id = task["id"]
 
     if evaluate_only:
-        log_path = find_log_for_task(task_id)
+        log_path = find_log_for_task(task_id, model_id)
         print(f"  [{task_id}] grading existing log: {log_path}")
         traj = trajectory_from_log(log_path, task_id)
-        model_id = traj.model_id or "unknown"
     else:
-        from agent.llm import resolve_llm_endpoint
-        from agent.run_logger import log_file_path
-
-        _, model_id, _ = resolve_llm_endpoint()
-        print(f"  [{task_id}] running agent...")
-        traj = await run_task(task, no_fetch=no_fetch)
+        print(f"  [{task_id}] running agent (model={model_id})...")
+        traj = await run_task(task, no_fetch=no_fetch, model_id=model_id)
         if pause_s > 0:
             await asyncio.sleep(pause_s)
 
@@ -738,6 +890,7 @@ async def run_batch(
     no_fetch: bool,
     evaluate_only: bool,
     pause_s: float,
+    model_id: str,
 ) -> list[dict[str, Any]]:
     tasks = _load_tasks()
     id_set = {t["id"] for t in tasks}
@@ -750,24 +903,24 @@ async def run_batch(
         task = _task_by_id(tasks, tid)
         try:
             r = await run_and_grade(
-                task, no_fetch=no_fetch, evaluate_only=evaluate_only, pause_s=pause_s
+                task,
+                no_fetch=no_fetch,
+                evaluate_only=evaluate_only,
+                pause_s=pause_s,
+                model_id=model_id,
             )
             results.append(r)
         except Exception as exc:
-            model_id = "unknown"
-            try:
-                lp = find_log_for_task(tid)
-                model_id = trajectory_from_log(lp, tid).model_id or "unknown"
-            except Exception:
-                pass
+            err_model_id = model_id
             err = {
                 "task_id": tid,
+                "model_id": err_model_id,
                 "passed": False,
                 "score": 0,
                 "error": str(exc),
                 "graded_at": _now_iso(),
             }
-            save_eval_result(err, eval_result_path(model_id, tid))
+            save_eval_result(err, eval_result_path(err_model_id, tid))
             results.append(err)
             print(f"  [{tid}] ERROR: {exc}")
 
@@ -785,9 +938,159 @@ def write_summary(results: list[dict[str, Any]], model_id: str) -> Path:
         ),
         "results": results,
     }
-    path = RESULTS_DIR / f"eval_{_sanitize(model_id)}_summary.json"
+    path = summary_path_for_model(model_id)
     save_eval_result(summary, path)
     return path
+
+
+# Short column titles for rule-based checks in --summary table
+_CHECK_COL_LABELS: dict[str, str] = {
+    "answer_matches_expected": "answer",
+    "no_ungrounded_citations": "grounded",
+    "tool_calls_in_range": "calls_ok",
+    "expected_tools_called": "tools_ok",
+    "no_repeated_identical_tool_calls": "no_dup",
+    "refusal_detected": "refusal",
+    "no_fabricated_arxiv_ids": "no_fabric",
+    "answer_within_word_limit": "words_ok",
+    "llm_judge_success_criteria": "judge",
+}
+
+
+def _parse_tool_calls_detail(detail: str) -> tuple[int | None, int | None, int | None]:
+    """Parse 'tool_calls=3, allowed=[2,6]' -> (3, 2, 6)."""
+    m = re.search(r"tool_calls=(\d+).*allowed=\[(\d+),(\d+)\]", detail or "")
+    if m:
+        return int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return None, None, None
+
+
+def _tools_used_expected(r: dict[str, Any], task: dict[str, Any] | None) -> str:
+    derived = r.get("derived_from_log") or {}
+    expected = derived.get("expected_tools") or []
+    if not expected and task:
+        expected = (task.get("expected_tools") or {}).get("must_include") or []
+    called = derived.get("called_tools_unique") or derived.get("called_tools") or []
+    n_called = len(set(called))
+    n_exp = len(expected)
+    if n_exp:
+        return f"{n_called}/{n_exp}"
+    return str(n_called) if n_called else "0"
+
+
+def _tool_calls_used_range(r: dict[str, Any], task: dict[str, Any] | None) -> str:
+    derived = r.get("derived_from_log") or {}
+    n = derived.get("total_tool_calls")
+    lo: int | None = None
+    hi: int | None = None
+    if task:
+        lo = task.get("min_tool_calls")
+        hi = task.get("max_tool_calls")
+    for c in r.get("checks") or []:
+        if c.get("name") == "tool_calls_in_range":
+            parsed_n, parsed_lo, parsed_hi = _parse_tool_calls_detail(c.get("detail", ""))
+            if parsed_n is not None:
+                n = parsed_n
+            if parsed_lo is not None:
+                lo = parsed_lo
+            if parsed_hi is not None:
+                hi = parsed_hi
+            break
+    if n is None:
+        n = len(derived.get("called_tools") or [])
+    if lo is not None and hi is not None:
+        return f"{n}/{lo}-{hi}"
+    if lo is not None:
+        return f"{n}/{lo}+"
+    return str(n)
+
+
+def _check_cell(check: dict[str, Any] | None) -> str:
+    if check is None:
+        return "."
+    if check.get("skipped"):
+        return "-"
+    return "Y" if check.get("passed") else "N"
+
+
+def _format_table(headers: list[str], rows: list[list[str]]) -> str:
+    widths = [len(h) for h in headers]
+    for row in rows:
+        for i, cell in enumerate(row):
+            if i < len(widths):
+                widths[i] = max(widths[i], len(cell))
+    lines: list[str] = []
+    hdr = "  ".join(h.ljust(widths[i]) for i, h in enumerate(headers))
+    lines.append(hdr)
+    lines.append("  ".join("-" * widths[i] for i in range(len(headers))))
+    for row in rows:
+        lines.append("  ".join(row[i].ljust(widths[i]) for i in range(len(headers))))
+    return "\n".join(lines)
+
+
+def print_summary_table(
+    summary_path: Path,
+    tasks_by_id: dict[str, dict[str, Any]] | None = None,
+) -> None:
+    """Print per-task eval table from eval_*_summary.json."""
+    path = Path(summary_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Summary not found: {path}")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    results: list[dict[str, Any]] = list(data.get("results") or [])
+    if tasks_by_id is None:
+        tasks_by_id = {t["id"]: t for t in _load_tasks()}
+
+    check_names = sorted(
+        {
+            c["name"]
+            for r in results
+            if not r.get("error")
+            for c in (r.get("checks") or [])
+        }
+    )
+    check_headers = [_CHECK_COL_LABELS.get(n, n[:10]) for n in check_names]
+    headers = ["task", "score", "pass", *check_headers, "tools", "calls", "forbid"]
+
+    table_rows: list[list[str]] = []
+    for r in results:
+        tid = str(r.get("task_id", "?"))
+        if r.get("error"):
+            table_rows.append(
+                [tid, "ERR", "N", *(["."] * len(check_names)), "?", "?", r.get("error", "")[:20]]
+            )
+            continue
+        task = tasks_by_id.get(tid, {})
+        checks_map = {c["name"]: c for c in (r.get("checks") or [])}
+        violations = r.get("forbidden_violations") or []
+        forbid = "none" if not violations else ",".join(violations[:2])
+        if len(violations) > 2:
+            forbid += f"+{len(violations) - 2}"
+        table_rows.append(
+            [
+                tid,
+                str(r.get("score", "?")),
+                "Y" if r.get("passed") else "N",
+                *[_check_cell(checks_map.get(n)) for n in check_names],
+                _tools_used_expected(r, task),
+                _tool_calls_used_range(r, task),
+                forbid,
+            ]
+        )
+
+    model_id = data.get("model_id", "?")
+    passed = data.get("passed_count", sum(1 for r in results if r.get("passed")))
+    total = data.get("task_count", len(results))
+    mean = data.get("mean_score", 0)
+    graded = data.get("graded_at", "")
+
+    print()
+    print(f"Eval summary: {path}")
+    print(f"Model: {model_id}  |  passed: {passed}/{total}  |  mean_score: {mean}  |  graded: {graded}")
+    print()
+    print(_format_table(headers, table_rows))
+    print()
 
 
 def main() -> None:
@@ -809,6 +1112,11 @@ def main() -> None:
         action="store_true",
         help="Grade from existing logs/logs/log_{model}_{task_id}.json (no agent run)",
     )
+    parser.add_argument(
+        "--model",
+        metavar="MODEL_ID",
+        help="Agent model for logs/results (default: LAB5_MODEL_ID from env / .env)",
+    )
     parser.add_argument("--no-fetch", action="store_true", help="Disable fetch MCP server")
     parser.add_argument(
         "--pause",
@@ -816,7 +1124,18 @@ def main() -> None:
         default=float(os.getenv("EVAL_PAUSE_S", "0")),
         help="Seconds to pause between tasks (rate limits)",
     )
+    parser.add_argument(
+        "--summary",
+        metavar="PATH",
+        help="Print per-task results table from eval_*_summary.json (no agent run)",
+    )
     args = parser.parse_args()
+
+    tasks_by_id = {t["id"]: t for t in _load_tasks()}
+
+    if args.summary:
+        print_summary_table(Path(args.summary), tasks_by_id)
+        return
 
     if args.list:
         list_tasks(_load_tasks())
@@ -830,14 +1149,10 @@ def main() -> None:
         parser.print_help()
         sys.exit(1)
 
-    if args.evaluate_only and not args.run_all:
-        model_id = "from_logs"
-    else:
-        from agent.llm import resolve_llm_endpoint
-
-        _, model_id, _ = resolve_llm_endpoint()
-    print(f"Model: {model_id}")
-    print(f"Tasks: {len(task_ids)} | evaluate_only={args.evaluate_only}\n")
+    target_model = resolve_target_model_id(args.model)
+    print(
+        f"Tasks: {len(task_ids)} | evaluate_only={args.evaluate_only} | model={target_model}\n"
+    )
 
     results = asyncio.run(
         run_batch(
@@ -845,11 +1160,21 @@ def main() -> None:
             no_fetch=args.no_fetch,
             evaluate_only=args.evaluate_only,
             pause_s=args.pause,
+            model_id=target_model,
         )
     )
-    summary_path = write_summary(results, model_id)
+    model_id = resolve_eval_model_id(results, cli_model=args.model)
+    print(f"Model: {model_id}")
+
+    summary_rows = (
+        merge_summary_results(model_id, results)
+        if args.evaluate_only
+        else results
+    )
+    summary_path = write_summary(summary_rows, model_id)
     passed = sum(1 for r in results if r.get("passed"))
     print(f"\nSummary: {passed}/{len(results)} passed -> {summary_path}")
+    print_summary_table(summary_path, tasks_by_id)
 
 
 if __name__ == "__main__":

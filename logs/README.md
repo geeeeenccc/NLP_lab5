@@ -137,8 +137,9 @@ Grading is **rule-based** (no LLM judge). It does **not** re-run the agent unles
 # Run agent + grade
 py eval/run_eval.py --run lit-001 --no-fetch
 
-# Grade an existing log only
+# Grade an existing log only (model from LAB5_MODEL_ID, or --model)
 py eval/run_eval.py --evaluate-only --run lit-001
+py eval/run_eval.py --evaluate-only --run lit-001 --model meta-llama/llama-3.1-8b-instruct
 
 # Batch
 py eval/run_eval.py --run-all --no-fetch --pause 8
